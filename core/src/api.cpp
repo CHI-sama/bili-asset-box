@@ -405,64 +405,108 @@ json api_suit_detail(const json& args) {
     return flatten_suit(data, item_id);
 }
 
-//我拥有的资产
+//我拥有的资产（装扮 + 收藏集）
 json api_my_assets(const json&) {
     json out = {{"suits", json::array()}, {"collections", json::array()}, {"raw", json::object()}};
-    std::set<int64_t> seen_suits;
-    std::set<int64_t> seen_acts;
 
-    //递归收集：同时兼容多个版本的返回结构
-    std::function<void(const json&)> walk = [&](const json& node) {
-        if (node.is_object()) {
-            int64_t item_id = ival(node, "item_id");
-            int64_t suit_id = ival(node, "suit_id");
-            if ((item_id > 0 || suit_id > 0) &&
-                (node.contains("name") || node.contains("suit_name") || node.contains("item_name"))) {
-                int64_t id = item_id > 0 ? item_id : suit_id;
-                if (seen_suits.insert(id).second) {
-                    out["suits"].push_back({
-                        {"item_id", id},
-                        {"name", sval(node, "suit_name", sval(node, "name", sval(node, "item_name")))},
-                        {"cover", normalize_url(strip_hdslb_suffix(
-                                      sval(node, "image_cover", sval(node, "cover", sval(node, "image")))))},
-                        {"expire", sval(node, "expire")},
-                    });
-                }
-            }
-            //收藏集卡片
-            int64_t act_id = ival(node, "act_id");
-            if (act_id > 0 && node.contains("card_number")) {
-                if (seen_acts.insert(act_id * 1000 + ival(node, "card_id")) .second) {
-                    out["collections"].push_back({
-                        {"act_id", act_id},
-                        {"card_id", ival(node, "card_id")},
-                        {"name", sval(node, "card_name", sval(node, "name"))},
-                        {"number", sval(node, "card_number")},
-                        {"image", normalize_url(strip_hdslb_suffix(sval(node, "card_img")))},
-                    });
-                }
-            }
-            for (auto it = node.begin(); it != node.end(); ++it) walk(it.value());
-        } else if (node.is_array()) {
-            for (const auto& v : node) walk(v);
-        }
-    };
-
-    const char* endpoints[] = {"https://api.bilibili.com/x/garb/v3/user/asset",
-                               "https://api.bilibili.com/x/garb/user/suit/asset",
-                               "https://api.bilibili.com/x/vas/user/dlc/card/number/list"};
-    for (const char* ep : endpoints) {
-        try {
-            auto r = g_ctx.http.get_api(ep, {});
-            json data = check_bili(r, "我的资产");
-            std::string key = ep;
-            out["raw"][key] = data;
-            walk(data);
-        } catch (const Error& e) {
-            if (e.code == -4) throw;  //登录态问题直接上报
-            log_msg(std::string("my_assets 忽略失败接口: ") + ep + " -> " + e.what());
-        }
+    //先确认登录态，再从 nav 里拿 UID
+    json nav = api_nav(json::object());
+    if (!nav.value("logged_in", false)) {
+        throw Error(-4, "我的资产: 账号未登录，请到「账号」页重新登录");
     }
+    std::string uid = sval(nav, "mid");
+    if (uid.empty() || uid == "0") {
+        throw Error(-4, "我的资产: 登录状态异常，拿不到 UID");
+    }
+
+    std::set<std::pair<int64_t, int64_t>> seen;
+    int64_t last_id = 0;
+    int64_t last_type = 0;
+    int pages = 0;
+    int64_t total = 0;
+    int64_t show_count = 0;
+
+    //游标分页：ps 最大有效值 20，每页带上一页返回的 last_id/last_type
+    while (pages < 200) {
+        ++pages;
+        std::string url =
+            "https://api.bilibili.com/x/garb/right/collection/list?vmid=" + url_encode(uid) +
+            "&ps=20&source=collection_all_sort&order_type=1&hidden_filter=0";
+        if (pages > 1) {
+            url += "&last_id=" + std::to_string(last_id) + "&last_type=" + std::to_string(last_type);
+        }
+        auto r = g_ctx.http.get(url);
+        json data = check_bili(r, "我的资产");
+        if (pages == 1) {
+            total = ival(data, "total");
+            show_count = ival(data, "show_count");
+        }
+        json arr = data.contains("result") && data["result"].is_array() ? data["result"] : json::array();
+        for (const auto& it : arr) {
+            int64_t biz_type = ival(it, "biz_type");
+            int64_t biz_id = ival(it, "biz_id");
+            if (biz_id <= 0) continue;
+            if (!seen.insert({biz_type, biz_id}).second) continue;
+            json title_obj = it.value("title", json::object());
+            std::string name = sval(title_obj, "title");
+            std::string cover = normalize_url(strip_hdslb_suffix(sval(it, "cover")));
+            json extra = it.value("extra", json::object());
+            if (biz_type == 1) {
+                out["suits"].push_back({
+                    {"item_id", biz_id},
+                    {"name", name},
+                    {"cover", cover},
+                    {"expire", ""},
+                });
+            } else if (biz_type == 2) {
+                //收藏集：lottery_id 藏在自己拥有的卡片的 card_extra 里，
+                //拿到它后续页面才能用 lottery_home_detail 列出整套卡片
+                int64_t lottery_id = 0;
+                if (it.contains("items") && it["items"].is_array()) {
+                    for (const auto& item : it["items"]) {
+                        int64_t l = ival(item.value("card_extra", json::object()), "anchor_lottery_id");
+                        if (l > 0) {
+                            lottery_id = l;
+                            break;
+                        }
+                    }
+                }
+                out["collections"].push_back({
+                    {"act_id", biz_id},
+                    {"lottery_id", lottery_id},
+                    {"card_id", 0},
+                    {"name", name},
+                    {"number", ""},
+                    {"owned", ival(extra, "owned")},
+                    {"total", ival(extra, "total")},
+                    {"image", cover},
+                    {"cover", cover},
+                });
+            } else {
+                if (!out["raw"].contains("unknown")) out["raw"]["unknown"] = json::array();
+                out["raw"]["unknown"].push_back(it);
+            }
+        }
+        json p = data.value("page", json::object());
+        bool has_more = p.value("has_more", false);
+        int64_t next_id = ival(p, "last_id");
+        int64_t next_type = ival(p, "last_type");
+        if (!has_more) break;
+        if (arr.empty()) {
+            throw Error(-3, "我的资产: 返回了空页但还有更多数据，已停止以免重复请求");
+        }
+        if (next_id == last_id && next_type == last_type) {
+            throw Error(-3, "我的资产: 分页游标没有推进，已停止以免重复请求");
+        }
+        last_id = next_id;
+        last_type = next_type;
+    }
+
+    out["raw"]["total"] = total;
+    out["raw"]["show_count"] = show_count;
+    out["raw"]["pages"] = pages;
+    out["raw"]["suit_count"] = (int64_t)out["suits"].size();
+    out["raw"]["collection_count"] = (int64_t)out["collections"].size();
     return out;
 }
 

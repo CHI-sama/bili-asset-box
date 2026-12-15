@@ -139,6 +139,13 @@ class LoginPage(Page):
         if state == 0:
             self._poll_timer.stop()
             self.qr_btn.setEnabled(True)
+            if not res.get("logged_in"):
+                #扫码确认了但 Cookie 没生效：别报成功，让用户重试
+                self.qr_label.setText("未登录")
+                self.qr_hint.setText("登录未生效，请重新生成二维码或改用手动 Cookie")
+                self.win.reload_session()
+                self.notify("登录验证未通过，Cookie 可能没有生效", "error")
+                return
             self.qr_hint.setText("登录成功")
             self.qr_label.setText("✅")
             self.win.reload_session()
