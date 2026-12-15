@@ -162,7 +162,6 @@ json api_login_qr_poll(const json& args) {
                 ctx().http.set_cookie_string(cs);
             }
         }
-        persist_session();
         json nav;
         try {
             nav = api_nav(json::object());
@@ -172,7 +171,12 @@ json api_login_qr_poll(const json& args) {
         out["cookie"] = ctx().http.cookie_string();
         out["logged_in"] = ctx().logged_in;
         out["nav"] = nav;
-        log_msg("扫码登录成功");
+        if (ctx().logged_in) {
+            persist_session();
+            log_msg("扫码登录成功");
+        } else {
+            log_msg("扫码登录后校验未通过：Cookie 未生效，未保存登录状态");
+        }
     }
     return out;
 }
