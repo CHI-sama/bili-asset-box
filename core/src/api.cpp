@@ -546,25 +546,57 @@ json api_live_emoticons(const json& args) {
 //评论表情 / 装扮表情
 json flatten_emote_packages(const json& data) {
     json packages = json::array();
-    //面板接口：data.packages[] 每包带 emotes[]
+    size_t total_emotes = 0;
+    size_t total_unlocked = 0;
+    //面板接口：data.packages[] 每包带 emote[]；包 id 的字段名是 id，不是 pkg_id
     for (const auto& p : data.value("packages", json::array())) {
         json list = json::array();
+        size_t unlocked = 0;
         for (const auto& e : p.value("emote", json::array())) {
             json meta = e.value("meta", json::object());
+            std::string url = normalize_url(strip_hdslb_suffix(sval(e, "url")));
+            std::string gif = normalize_url(strip_hdslb_suffix(sval(e, "gif_url")));
+            std::string webp = normalize_url(strip_hdslb_suffix(sval(e, "webp_url")));
+            bool dynamic = !gif.empty() || !webp.empty();
+            bool em_unlocked = false;
+            auto fit = e.find("flags");
+            if (fit != e.end() && fit->is_object()) {
+                auto uit = fit->find("unlocked");
+                if (uit != fit->end() && uit->is_boolean()) em_unlocked = uit->get<bool>();
+            }
+            if (em_unlocked) ++unlocked;
             list.push_back({
                 {"id", ival(e, "id")},
                 {"text", sval(e, "text")},
-                {"url", normalize_url(strip_hdslb_suffix(sval(e, "url")))},
+                {"alias", sval(meta, "alias")},
+                {"url", url},
+                {"gif_url", gif},
+                {"webp_url", webp},
+                {"dynamic", dynamic},
+                {"unlocked", em_unlocked},
                 {"size", ival(meta, "size")},
                 {"item_id", ival(meta, "item_id")},
-                {"gif", sval(e, "url").find(".gif") != std::string::npos},
+                {"gif", dynamic},
             });
         }
-        packages.push_back({{"pkg_id", ival(p, "pkg_id")},
+        int64_t pkg_id = ival(p, "id");
+        if (!pkg_id) pkg_id = ival(p, "pkg_id");
+        total_emotes += list.size();
+        total_unlocked += unlocked;
+        packages.push_back({{"pkg_id", pkg_id},
                             {"name", sval(p, "text")},
+                            {"type", ival(p, "type")},
+                            {"attr", ival(p, "attr")},
+                            {"label", sval(p, "label")},
+                            {"expire_time", ival(p, "expire_time")},
+                            {"unlocked_count", unlocked},
+                            {"count", list.size()},
                             {"emoticons", list}});
     }
-    return {{"packages", packages}};
+    return {{"packages", packages},
+            {"total_packages", packages.size()},
+            {"total_emotes", total_emotes},
+            {"total_unlocked", total_unlocked}};
 }
 
 json api_emote_panel(const json& args) {
