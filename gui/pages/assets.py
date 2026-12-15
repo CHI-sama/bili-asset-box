@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (
     QComboBox,
     QHBoxLayout,
     QLabel,
+    QLineEdit,
     QTabWidget,
     QVBoxLayout,
     QWidget,
@@ -54,6 +55,12 @@ class AssetsPage(Page):
         self.emote_filter.setMaxVisibleItems(20)
         self.emote_filter.currentIndexChanged.connect(self._apply_emote_filter)
         ebar.addWidget(self.emote_filter)
+        self.emote_search = QLineEdit()
+        self.emote_search.setPlaceholderText("搜索表情或表情包…")
+        self.emote_search.setClearButtonEnabled(True)
+        self.emote_search.setFixedWidth(170)
+        self.emote_search.textChanged.connect(self._on_emote_search_changed)
+        ebar.addWidget(self.emote_search)
         ebar.addStretch(1)
         self.emote_sel_all = primary_button("全选")
         self.emote_sel_all.clicked.connect(lambda: self.emote_grid.select_all(True))
@@ -82,6 +89,8 @@ class AssetsPage(Page):
         self.body.addWidget(bar)
 
         self.emote_packages: list[dict] = []
+        self._emote_total_packages = 0
+        self._emote_total_emotes = 0
 
     #加载
     def load(self) -> None:
@@ -119,30 +128,10 @@ class AssetsPage(Page):
 
     #表情包
     def _on_emote_ok(self, res: dict) -> None:
-        packages = res.get("packages", [])
-        self.emote_packages = packages
-        self.emote_filter.blockSignals(True)
-        self.emote_filter.clear()
-        self.emote_filter.addItem("请选择表情包…", -1)
-        for i, p in enumerate(packages):
-            n = len(p.get("emoticons", []))
-            name = p.get("name") or f"表情包 {p.get('pkg_id')}"
-            self.emote_filter.addItem(f"{name}（{n}）", i)
-        self.emote_filter.blockSignals(False)
-        self.emote_grid.clear_cards()
-        total_pkgs = res.get("total_packages", len(packages))
-        total_emotes = res.get("total_emotes", 0)
-        self.emote_hint.setText(
-            f"共 {total_pkgs} 个表情包、{total_emotes} 个表情（来自 B 站评论表情面板，"
-            "含收藏集/装扮表情包）；选一个表情包查看。动图会同时保存 gif 与 webp 原图。"
-        )
-        # 优先选中第一个收藏集表情包，方便直接看到收藏集表情
-        pick = -1
-        for i, p in enumerate(packages):
-            if "收藏集" in str(p.get("name") or ""):
-                pick = i
-                break
-        self.emote_filter.setCurrentIndex(pick + 1 if pick >= 0 else 0)
+        self.emote_packages = res.get("packages", [])
+        self._emote_total_packages = res.get("total_packages", len(self.emote_packages))
+        self._emote_total_emotes = res.get("total_emotes", 0)
+        self._rebuild_emote_combo()
 
     def _on_emote_err(self, code: int, msg: str) -> None:
         self.emote_hint.setText(f"表情包加载失败：{msg}")
@@ -151,6 +140,67 @@ class AssetsPage(Page):
         else:
             self.notify(f"表情包加载失败：{msg}", "error")
 
+    def _on_emote_search_changed(self) -> None:
+        self._rebuild_emote_combo()
+
+    @staticmethod
+    def _emote_haystack(e: dict) -> str:
+        return f"{e.get('alias') or ''}\n{e.get('text') or ''}".casefold()
+
+    def _rebuild_emote_combo(self) -> None:
+        packages = self.emote_packages
+        if not packages:
+            return
+        kw = self.emote_search.text().strip().casefold()
+        rows: list[tuple[int, str, int, int]] = []
+        for i, p in enumerate(packages):
+            name = str(p.get("name") or f"表情包 {p.get('pkg_id')}")
+            all_emotes = p.get("emoticons", [])
+            n = len(all_emotes)
+            hits = 0
+            if kw:
+                pkg_hit = kw in name.casefold()
+                hits = sum(1 for e in all_emotes if kw in self._emote_haystack(e))
+                if not pkg_hit and not hits:
+                    continue
+            rows.append((i, name, n, hits))
+        self.emote_filter.blockSignals(True)
+        self.emote_filter.clear()
+        self.emote_filter.addItem("请选择表情包…", -1)
+        for i, name, n, hits in rows:
+            label = f"{name}（匹配 {hits}/{n}）" if kw and hits else f"{name}（{n}）"
+            self.emote_filter.addItem(label, i)
+        self.emote_filter.blockSignals(False)
+
+        target = -1
+        if kw:
+            if rows:
+                target = rows[0][0]
+        else:
+            #优先选中第一个收藏集表情包，方便直接看到收藏集表情
+            for i, p in enumerate(packages):
+                if "收藏集" in str(p.get("name") or ""):
+                    target = i
+                    break
+        for ci in range(self.emote_filter.count()):
+            if target >= 0 and self.emote_filter.itemData(ci) == target:
+                self.emote_filter.setCurrentIndex(ci)
+                break
+        else:
+            self.emote_filter.setCurrentIndex(0)
+            self.emote_grid.clear_cards()
+
+        if kw:
+            if rows:
+                self.emote_hint.setText(f"搜索「{kw}」：匹配 {len(rows)} 个表情包，选一个查看。")
+            else:
+                self.emote_hint.setText(f"没有找到包含「{kw}」的表情包或表情。")
+        else:
+            self.emote_hint.setText(
+                f"共 {self._emote_total_packages} 个表情包、{self._emote_total_emotes} 个表情（来自 B 站评论表情面板，"
+                "含收藏集/装扮表情包）；选一个表情包查看。动图会同时保存 gif 与 webp 原图。"
+            )
+
     def _apply_emote_filter(self, *_args) -> None:
         row = self.emote_filter.currentData()
         self.emote_grid.clear_cards()
@@ -158,6 +208,8 @@ class AssetsPage(Page):
             return
         p = self.emote_packages[row]
         pkg_name = safe_name(p.get("name") or f"pkg_{p.get('pkg_id')}")
+        kw = self.emote_search.text().strip().casefold()
+        first_match = None
         for e in p.get("emoticons", []):
             preview = e.get("webp_url") or e.get("gif_url") or e.get("url") or ""
             if not preview:
@@ -167,7 +219,11 @@ class AssetsPage(Page):
             data["_pkg_id"] = p.get("pkg_id")
             title = safe_name(e.get("alias") or e.get("text") or f"表情 {e.get('id')}", 40)
             sub = "动图" if e.get("dynamic") else "静态"
-            self.emote_grid.add_card(data, title, sub, preview)
+            item = self.emote_grid.add_card(data, title, sub, preview)
+            if kw and first_match is None and kw in self._emote_haystack(e):
+                first_match = item
+        if first_match is not None:
+            self.emote_grid.scrollToItem(first_match)
 
     def _emote_files(self, rows: list[dict]) -> list[dict]:
         out: list[dict] = []
