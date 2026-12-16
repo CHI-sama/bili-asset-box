@@ -10,6 +10,7 @@ B 站的封面图都是 https 的 i0/i1.hdslb.com，直接 GET 就行（不需�
 from __future__ import annotations
 
 import hashlib
+import threading
 import urllib.request
 from pathlib import Path
 
@@ -62,14 +63,17 @@ class _Signals(QObject):
 
 
 class _Fetch(QRunnable):
-    def __init__(self, url: str, signals: _Signals, cache: Path):
+    def __init__(self, url: str, signals: _Signals, cache: Path, stopped: threading.Event):
         super().__init__()
         self.url = url
         self.signals = signals
         self.cache = cache
+        self.stopped = stopped
         self.setAutoDelete(True)
 
     def run(self) -> None:
+        if self.stopped.is_set():
+            return
         data = b""
         #先看磁盘缓存
         if self.cache.exists():
@@ -83,16 +87,24 @@ class _Fetch(QRunnable):
                     self.url, headers={"User-Agent": UA, "Referer": "https://www.bilibili.com/"}
                 )
                 with urllib.request.urlopen(req, timeout=15) as resp:
-                    data = resp.read()
+                    chunks = []
+                    while not self.stopped.is_set():
+                        chunk = resp.read(64 * 1024)
+                        if not chunk:
+                            break
+                        chunks.append(chunk)
+                    if self.stopped.is_set():
+                        return
+                    data = b"".join(chunks)
                 if data:
                     CACHE_DIR.mkdir(parents=True, exist_ok=True)
                     self.cache.write_bytes(data)
             except Exception:
                 data = b""
-        if not data:
+        if not data or self.stopped.is_set():
             return
         img = QImage()
-        if img.loadFromData(data):
+        if img.loadFromData(data) and not self.stopped.is_set():
             self.signals.done.emit(self.url, img)
 
 
@@ -105,27 +117,33 @@ class ThumbPool(QObject):
         super().__init__(parent)
         self._pool = QThreadPool(self)
         self._pool.setMaxThreadCount(6)
-        self._signals = _Signals()
+        self._signals = _Signals(self)
         self._signals.done.connect(self._on_done)
+        self._stopped = threading.Event()
         self._memory: dict[str, QImage] = {}
         self._pending: set[str] = set()
 
     def get(self, url: str) -> QImage | None:
         """有缓存立刻返回，没有就返回 None 并触发后台加载。"""
-        if not url:
+        if not url or self._stopped.is_set():
             return None
         if url in self._memory:
             return self._memory[url]
         if url not in self._pending:
             self._pending.add(url)
             key = hashlib.md5(url.encode("utf-8")).hexdigest()
-            self._pool.start(_Fetch(url, self._signals, CACHE_DIR / f"{key}.img"))
+            self._pool.start(_Fetch(url, self._signals, CACHE_DIR / f"{key}.img", self._stopped))
         return None
 
     def _on_done(self, url: str, img: QImage) -> None:
+        if self._stopped.is_set():
+            return
         self._pending.discard(url)
         self._memory[url] = img
         self.image_ready.emit(url, img)
 
     def shutdown(self) -> None:
+        self._stopped.set()
         self._pool.clear()
+        self._pool.waitForDone()
+        self._pending.clear()

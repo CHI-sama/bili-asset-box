@@ -205,7 +205,7 @@ json api_garb_search(const json& args) {
             entry["item_id"] = 0;
         } else {
             entry["kind"] = "suit";
-            entry["item_id"] = ival(props, "item_id");
+            entry["item_id"] = ival(it, "item_id", ival(props, "item_id"));
             entry["card_item_id"] = ival(props, "item_id_card");
             entry["emoji_item_id"] = ival(props, "item_id_emoji_package");
             entry["act_id"] = 0;

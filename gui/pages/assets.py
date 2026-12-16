@@ -34,8 +34,10 @@ class AssetsPage(Page):
 
         self.tabs = QTabWidget()
         self.suit_grid = AssetGrid(self.thumbs)
+        self.suit_grid.checkable = False
         self.suit_grid.item_activated.connect(lambda d: self.win.open_suit(int(d.get("item_id") or 0)))
         self.card_grid = AssetGrid(self.thumbs)
+        self.card_grid.checkable = False
         self.card_grid.item_activated.connect(
             lambda d: self.win.open_collection(int(d.get("act_id") or 0), int(d.get("lottery_id") or 0))
         )
@@ -79,6 +81,7 @@ class AssetsPage(Page):
         el.addWidget(self.emote_hint)
 
         self.emote_grid = AssetGrid(self.thumbs)
+        self.setup_selection(self.emote_grid, self.emote_dl_sel, ebar)
         el.addWidget(self.emote_grid, 1)
 
         self.tabs.addTab(emote_tab, "表情包")
@@ -91,15 +94,41 @@ class AssetsPage(Page):
         self.emote_packages: list[dict] = []
         self._emote_total_packages = 0
         self._emote_total_emotes = 0
+        self._generation = 0
+        self._loaded = False
+        self.login_btn = primary_button("登录并继续")
+        self.login_btn.clicked.connect(lambda: self.win.require_login(2))
+        self.body.addWidget(self.login_btn)
+        self.emote_filter.setMinimumWidth(150)
+        self.emote_search.setMinimumWidth(100)
+        self.emote_search.setMaximumWidth(170)
 
     #加载
     def load(self) -> None:
+        self._generation += 1
+        generation = self._generation
         self.hint.setText("正在加载…")
-        api_async(self.core, "my_assets", {}, self._on_ok, self._on_err)
+        api_async(self.core, "my_assets", {}, lambda result: self._on_ok(result) if generation == self._generation else None,
+                  lambda code, message: self._on_err(code, message) if generation == self._generation else None)
         self.emote_hint.setText("正在加载表情包…")
-        api_async(self.core, "emote_panel", {"business": "reply"}, self._on_emote_ok, self._on_emote_err)
+        api_async(self.core, "emote_panel", {"business": "reply"}, lambda result: self._on_emote_ok(result) if generation == self._generation else None,
+                  lambda code, message: self._on_emote_err(code, message) if generation == self._generation else None)
+
+    def invalidate_session(self) -> None:
+        self._generation += 1
+        self._loaded = False
+        self.suit_grid.clear_cards()
+        self.card_grid.clear_cards()
+        self.emote_grid.clear_cards()
+        self.emote_packages = []
+        self.emote_filter.clear()
+        self.hint.setText("登录后加载账号资产。")
+        self.emote_hint.setText("登录后加载表情包。")
+        self.login_btn.setVisible(not self.win.session_info.get("logged_in"))
 
     def _on_ok(self, res: dict) -> None:
+        self._loaded = True
+        self.login_btn.hide()
         suits = res.get("suits", [])
         collections = res.get("collections", [])
         self.suit_grid.clear_cards()
@@ -122,12 +151,14 @@ class AssetsPage(Page):
     def _on_err(self, code: int, msg: str) -> None:
         self.hint.setText(f"加载失败：{msg}")
         if code == -4:
+            self.login_btn.show()
             self.notify("「我的」页面需要登录，请先到「账号」页扫码", "warn")
         else:
             self.notify(f"加载失败：{msg}", "error")
 
     #表情包
     def _on_emote_ok(self, res: dict) -> None:
+        self.emote_grid.clear_cards()
         self.emote_packages = res.get("packages", [])
         self._emote_total_packages = res.get("total_packages", len(self.emote_packages))
         self._emote_total_emotes = res.get("total_emotes", 0)
@@ -188,7 +219,7 @@ class AssetsPage(Page):
                 break
         else:
             self.emote_filter.setCurrentIndex(0)
-            self.emote_grid.clear_cards()
+            self.emote_grid.clear_cards(preserve_selection=True)
 
         if kw:
             if rows:
@@ -203,7 +234,7 @@ class AssetsPage(Page):
 
     def _apply_emote_filter(self, *_args) -> None:
         row = self.emote_filter.currentData()
-        self.emote_grid.clear_cards()
+        self.emote_grid.clear_cards(preserve_selection=True)
         if row is None or row == -1 or not (0 <= row < len(self.emote_packages)):
             return
         p = self.emote_packages[row]
@@ -224,6 +255,7 @@ class AssetsPage(Page):
                 first_match = item
         if first_match is not None:
             self.emote_grid.scrollToItem(first_match)
+        self.emote_sel_all.setText(f"全选当前（{self.emote_grid.count()}）")
 
     def _emote_files(self, rows: list[dict]) -> list[dict]:
         out: list[dict] = []

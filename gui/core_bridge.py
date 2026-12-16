@@ -13,6 +13,9 @@
 from __future__ import annotations
 
 import ctypes
+import copy
+import time
+import uuid
 import json
 import os
 import threading
@@ -120,7 +123,7 @@ class Core:
         cfg = {
             "data_dir": str(ROOT / "data"),
             "cache_dir": str(ROOT / ".cache"),
-            "ca_bundle": str(BUNDLE_DIR / "third_party" / "ca-bundle.crt"),
+            "ca_bundle": str(BUNDLE_DIR / "third_party" / "cacert.pem"),
             "log_file": str(ROOT / "data" / "logs" / "core.log"),
         }
         if config:
@@ -196,86 +199,157 @@ class Core:
 
 
 class JobTracker(QObject):
-    """轮询一个或多个下载任务，把事件转成 Qt 信号。
+    job_event = Signal(dict)
+    job_finished = Signal(dict)
+    job_progress = Signal(dict)
+    job_added = Signal(dict)
+    history_warning = Signal(str)
 
-    为什么不在 C++ 里回调 Python：回调需要 GIL、线程亲和性和重入保护，
-    一旦内核持有内部锁再进 Python 很容易死锁。改成"Python 定时拉队列"
-    最简单也最安全，120ms 的间隔对界面来说完全够用。
-    """
-
-    job_event = Signal(dict)     #单个文件事件（file_start/progress/file_done/...）
-    job_finished = Signal(dict)  #整个任务结束
-    job_progress = Signal(dict)  #汇总进度 {job_id,total,done,skipped,failed,bytes_done,state}
-
-    def __init__(self, core: Core, parent: QObject | None = None):
+    def __init__(self, core: Core, parent: QObject | None = None, history_path: Path | None = None):
         super().__init__(parent)
         self.core = core
-        self.jobs: dict[int, dict] = {}
+        self.jobs = {}
+        self.records = {}
+        self.history_path = Path(history_path) if history_path else None
+        self.history_error = ""
+        self._last_save = 0.0
+        if self.history_path and self.history_path.exists():
+            try:
+                saved = json.loads(self.history_path.read_text(encoding="utf-8"))
+                for record in saved.get("tasks", []):
+                    if not isinstance(record, dict) or not record.get("record_id") or not isinstance(record.get("spec"), dict):
+                        continue
+                    if record.get("state") in ("pending", "running", "cancelling"):
+                        record["state"] = "interrupted"
+                        record["message"] = "上次退出时未完成，可继续未完成文件"
+                    record["job_id"] = None
+                    self.records[record["record_id"]] = record
+            except (OSError, ValueError, TypeError, AttributeError) as error:
+                self.history_error = f"任务历史读取失败：{error}"
         self.timer = QTimer(self)
         self.timer.setInterval(120)
         self.timer.timeout.connect(self._tick)
 
+    def _save(self):
+        if not self.history_path:
+            return
+        try:
+            self.history_path.parent.mkdir(parents=True, exist_ok=True)
+            temporary = self.history_path.with_suffix(".tmp")
+            temporary.write_text(json.dumps({"schema": 1, "tasks": list(self.records.values())}, ensure_ascii=False, indent=2), encoding="utf-8")
+            temporary.replace(self.history_path)
+            self._last_save = time.monotonic()
+        except OSError as error:
+            message = f"任务历史保存失败：{error}"
+            if message != self.history_error:
+                self.history_error = message
+                self.history_warning.emit(message)
+
     def start(self, spec: dict, meta: dict | None = None) -> int:
-        jid = self.core.job_create(spec)
-        self.core.job_start(jid)
-        self.jobs[jid] = {
-            "total": len(spec.get("items", [])) or 1,
-            "done": 0,
-            "skipped": 0,
-            "failed": 0,
-            "bytes_done": 0,
-            "meta": meta or {},
-            "title": (meta or {}).get("title") or spec.get("title", "下载任务"),
-        }
-        if not self.timer.isActive():
-            self.timer.start()
-        return jid
+        for job_id, record in self.jobs.items():
+            if record["spec"] == spec:
+                return job_id
+        job_id = self.core.job_create(spec)
+        try:
+            self.core.job_start(job_id)
+        except Exception:
+            self.core.job_free(job_id)
+            raise
+        record = {"record_id": uuid.uuid4().hex, "job_id": job_id, "spec": copy.deepcopy(spec), "meta": meta or {},
+                  "title": (meta or {}).get("title") or spec.get("title", "下载任务"), "created": time.time(),
+                  "total": len(spec.get("items", [])) or 1, "done": 0, "skipped": 0, "failed": 0,
+                  "bytes_done": 0, "state": "running", "message": "", "output": "", "files": []}
+        if spec.get("type") != "video":
+            record["files"] = [{**item, "state": "pending", "message": ""} for item in spec.get("items", [])]
+        self.jobs[job_id] = record
+        self.records[record["record_id"]] = record
+        self._save()
+        self.job_added.emit(dict(record))
+        self.timer.start()
+        return job_id
+
+    def retry(self, record_id: str) -> int:
+        record = self.records[record_id]
+        if self.jobs.get(record.get("job_id")) is record:
+            raise ValueError("任务仍在运行")
+        spec = copy.deepcopy(record["spec"])
+        if spec.get("type") != "video":
+            spec["items"] = [{key: value for key, value in item.items() if key not in ("state", "message", "bytes")} for item in record.get("files", []) if item.get("state") not in ("done", "skipped")]
+            if not spec["items"]:
+                raise ValueError("没有需要重试的文件")
+        return self.start(spec, {"title": record["title"], "retry_of": record_id})
 
     def cancel(self, job_id: int) -> None:
         try:
             self.core.job_cancel(job_id)
-        except CoreError:
-            pass
+            if job_id in self.jobs:
+                self.jobs[job_id]["state"] = "cancelling"
+                self.job_progress.emit(dict(self.jobs[job_id]))
+                self._save()
+        except CoreError as error:
+            self.history_warning.emit(f"取消失败：{error.message}")
 
     def stop_all(self) -> None:
-        for jid in list(self.jobs):
-            self.cancel(jid)
+        self.timer.stop()
+        for job_id, record in list(self.jobs.items()):
+            self.core.job_cancel(job_id)
+            record["state"] = "interrupted"
+            record["message"] = "退出时未完成，可继续未完成文件"
+        self._save()
+
+    def _event(self, record, event):
+        kind = event.get("type")
+        if kind in ("fatal", "file_error"):
+            record["message"] = event.get("message", "")
+        if kind == "log":
+            record["phase"] = event.get("message", "")
+        if "quality" in event:
+            record["quality"] = event["quality"]
+        if event.get("output"):
+            record["output"] = event["output"]
+        if record["spec"].get("type") != "video":
+            index = event.get("index", -1)
+            if isinstance(index, int) and 0 <= index < len(record["files"]):
+                item = record["files"][index]
+                states = {"file_start": "running", "file_done": "done", "file_skip": "skipped", "file_error": "failed"}
+                if kind in states:
+                    item["state"] = states[kind]
+                    item["message"] = event.get("message", "")
+                    for key in ("path", "bytes"):
+                        if key in event:
+                            item[key] = event[key]
+        self.job_event.emit({**event, "job_id": record["job_id"], "record_id": record["record_id"]})
 
     def _tick(self) -> None:
-        if not self.jobs:
-            self.timer.stop()
-            return
-        for jid in list(self.jobs):
+        changed = False
+        for job_id, record in list(self.jobs.items()):
             try:
-                r = self.core.job_poll(jid, 0)
-            except CoreError as exc:
-                self.job_finished.emit({"job_id": jid, "state": "failed", "message": exc.message})
-                self.jobs.pop(jid, None)
-                continue
-            for ev in r.get("events", []):
-                ev = dict(ev)
-                ev["job_id"] = jid
-                self.job_event.emit(ev)
-            info = self.jobs[jid]
-            info.update(
-                {
-                    "done": r.get("done", info["done"]),
-                    "skipped": r.get("skipped", info["skipped"]),
-                    "failed": r.get("failed", info["failed"]),
-                    "bytes_done": r.get("bytes_done", info["bytes_done"]),
-                    "state": r.get("state", "running"),
-                }
-            )
-            self.job_progress.emit({"job_id": jid, **{k: info[k] for k in ("total", "done", "skipped", "failed", "bytes_done", "state")}})
-            if r.get("finished"):
-                payload = {"job_id": jid, "title": info["title"], **{k: info[k] for k in ("total", "done", "skipped", "failed", "bytes_done")}}
-                payload["state"] = r.get("state", "done")
+                result = self.core.job_poll(job_id, 0)
+            except CoreError as error:
+                result = {"finished": True, "state": "failed", "events": [{"type": "fatal", "message": error.message}]}
+            for event in result.get("events", []):
+                self._event(record, event)
+                changed = True
+            for key in ("total", "done", "skipped", "failed", "bytes_done"):
+                if key in result:
+                    record[key] = result[key]
+            if record.get("state") != "cancelling" or result.get("finished"):
+                record["state"] = result.get("state", "running")
+            self.job_progress.emit(dict(record))
+            if result.get("finished"):
+                record["finished"] = time.time()
+                record["phase"] = ""
+                if record["state"] == "done":
+                    record["message"] = ""
                 try:
-                    self.core.job_free(jid)
+                    self.core.job_free(job_id)
                 except CoreError:
                     pass
-                self.jobs.pop(jid, None)
-                self.job_finished.emit(payload)
+                self.jobs.pop(job_id, None)
+                self._save()
+                self.job_finished.emit(dict(record))
+        if changed and time.monotonic() - self._last_save >= 1:
+            self._save()
         if not self.jobs:
             self.timer.stop()
 

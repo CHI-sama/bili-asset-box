@@ -20,6 +20,7 @@ class LivePage(Page):
         super().__init__(win, parent)
         self.packages: list[dict] = []
         self.room = ""
+        self._generation = 0
 
         bar = QHBoxLayout()
         self.room_edit = QLineEdit(str(self.settings.get("last_room", "")))
@@ -50,7 +51,24 @@ class LivePage(Page):
         self.body.addWidget(self.hint)
 
         self.grid = AssetGrid(self.thumbs)
+        self.setup_selection(self.grid, self.dl_sel, bar)
+        self.dl_all.setEnabled(False)
+        self.room_edit.textChanged.connect(self.invalidate)
         self.body.addWidget(self.grid, 1)
+        self.login_btn = primary_button("登录并继续")
+        self.login_btn.clicked.connect(lambda: self.win.require_login(1))
+        self.login_btn.hide()
+        self.body.addWidget(self.login_btn)
+
+    def invalidate(self, *_args) -> None:
+        self._generation += 1
+        self.room = ""
+        self.packages = []
+        self.grid.clear_cards()
+        self.filter.clear()
+        self.dl_all.setEnabled(False)
+        self.btn.setEnabled(True)
+        self.hint.setText("输入房号后拉取表情包。")
 
     #加载
     def load(self) -> None:
@@ -58,14 +76,21 @@ class LivePage(Page):
         if not room.isdigit():
             self.notify("房号必须是数字（短号也能用，接口会自己解析）", "warn")
             return
-        self.room = room
+        self.invalidate()
+        generation = self._generation
         self.btn.setEnabled(False)
         self.hint.setText("正在拉取表情包…")
-        api_async(self.core, "live_emoticons", {"room_id": room}, self._on_ok, self._on_err)
+        def loaded(result):
+            if generation == self._generation:
+                self.room = room
+                self._on_ok(result)
+        api_async(self.core, "live_emoticons", {"room_id": room}, loaded,
+                  lambda code, message: self._on_err(code, message) if generation == self._generation else None)
 
     def _on_ok(self, res: dict) -> None:
         self.btn.setEnabled(True)
         self.packages = res.get("packages", [])
+        self.login_btn.hide()
         self.settings["last_room"] = self.room
         from ..core_bridge import save_settings
 
@@ -81,6 +106,8 @@ class LivePage(Page):
             self.filter.addItem(f"{p.get('name') or '未命名'}（{n}）", i)
         self.filter.blockSignals(False)
         self._apply_filter()
+        self.dl_all.setEnabled(total > 0)
+        self.dl_all.setText(f"全部下载（{total}）")
         self.hint.setText(f"房间 {self.room} 共 {len(self.packages)} 个表情包、{total} 个表情。")
         if total == 0:
             self.hint.setText("没有拿到表情：可能该房间没有专属表情，或登录已过期。")
@@ -89,6 +116,7 @@ class LivePage(Page):
         self.btn.setEnabled(True)
         self.hint.setText(f"拉取失败：{msg}")
         if code == -4:
+            self.login_btn.show()
             self.notify("直播表情需要登录，请先到「账号」页扫码", "warn")
         else:
             self.notify(f"拉取失败：{msg}", "error")
@@ -96,7 +124,7 @@ class LivePage(Page):
     #过滤
     def _apply_filter(self) -> None:
         idx = self.filter.currentData()
-        self.grid.clear_cards()
+        self.grid.clear_cards(preserve_selection=True)
         pkgs = self.packages if idx in (None, -1) else [self.packages[idx]]
         for p in pkgs:
             pkg_name = safe_name(p.get("name") or f"pkg_{p.get('pkg_id')}")
@@ -108,6 +136,7 @@ class LivePage(Page):
                 data["_pkg"] = pkg_name
                 sub = f"{pkg_name} · {e.get('width', '')}×{e.get('height', '')}"
                 self.grid.add_card(data, e.get("text") or pkg_name, sub, url)
+        self.sel_all.setText(f"全选当前（{self.grid.count()}）")
 
     #下载
     def _to_files(self, rows: list[dict]) -> list[dict]:

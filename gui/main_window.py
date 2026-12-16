@@ -31,7 +31,8 @@ from .pages.settings import SettingsPage
 from .pages.suit import SuitPage
 from .pages.video import VideoPage
 from .paths import APP_DIR
-from .widgets.common import InfoBar
+from .version import APP_VERSION
+from .widgets.common import InfoBar, api_async
 from .widgets.thumbs import ThumbPool
 
 NAV = [
@@ -53,17 +54,21 @@ class MainWindow(QWidget):
         super().__init__()
         self.core = core
         self.settings = settings
-        self.app_version = "0.1.0"
+        self.app_version = APP_VERSION
         self.root = APP_DIR
         self.log_file = self.root / "logs" / "gui.log"
         #任务轮询器和缩略图池是全局单例，页面都从 self.win 上取
         from .core_bridge import JobTracker
 
-        self.tracker = JobTracker(core, self)
+        self.tracker = JobTracker(core, self, Path(settings.get("data_dir") or self.root / "data") / "tasks.json")
         self.thumbs = ThumbPool(self)
         self.session_info: dict = {}
+        self._nav_index = 0
+        self._session_generation = 0
+        self._pending_login_nav = None
+        self._closing = False
 
-        self.setWindowTitle("B站素材盒子 · BiliAssetBox")
+        self.setWindowTitle(f"B站素材盒子 · BiliAssetBox {APP_VERSION}")
         #窗口自己也挂一份图标：任务栏、Alt-Tab、标题栏都用它
         from .icon import app_icon
 
@@ -86,7 +91,7 @@ class MainWindow(QWidget):
         logo = QLabel("BiliAssetBox")
         logo.setObjectName("Logo")
         sl.addWidget(logo)
-        sub = QLabel("B 站素材下载器")
+        sub = QLabel(f"B 站素材下载器 · {APP_VERSION}")
         sub.setObjectName("LogoSub")
         sl.addWidget(sub)
 
@@ -174,6 +179,7 @@ class MainWindow(QWidget):
 
     #导航
     def go_level1(self, index: int) -> None:
+        self._nav_index = index
         #清掉之前的二级页面
         while self.detail_pages:
             page = self.detail_pages.pop()
@@ -188,7 +194,6 @@ class MainWindow(QWidget):
         self.subtitle.setText(page.desc)
         #首次进入时按需加载数据
         if page is self.assets_page and not getattr(page, "_loaded", False):
-            page._loaded = True
             page.load()
 
     def go_back(self) -> None:
@@ -204,14 +209,15 @@ class MainWindow(QWidget):
             self.subtitle.setText(getattr(cur, "desc", ""))
             self.back_btn.show()
         else:
-            self.go_level1(max(0, self._current_nav()))
+            self.go_level1(self._nav_index)
             self.back_btn.hide()
 
     def _current_nav(self) -> int:
-        for i, btn in enumerate(self.nav_buttons):
-            if btn.isChecked():
-                return i
-        return 0
+        return self._nav_index
+
+    def require_login(self, destination: int) -> None:
+        self._pending_login_nav = destination
+        self.go_level1(5)
 
     def open_suit(self, item_id: int) -> None:
         if not item_id:
@@ -244,12 +250,17 @@ class MainWindow(QWidget):
         self.info_bar.show_message(text, kind)
 
     def reload_session(self) -> None:
-        """刷新登录态（扫码成功、退出登录、启动时都会调）。"""
-        try:
-            nav = self.core.call("nav", {})
-        except Exception as exc:
-            self.session_label.setText(f"内核异常：{exc}")
-            return
+        self._session_generation += 1
+        generation = self._session_generation
+        self.session_label.setText("正在刷新登录状态…")
+        api_async(self.core, "nav", {},
+                  lambda result: self._session_loaded(result) if generation == self._session_generation and not self._closing else None,
+                  lambda code, message: self.session_label.setText(f"登录状态刷新失败：{message}") if generation == self._session_generation and not self._closing else None)
+
+    def _session_loaded(self, nav: dict) -> None:
+        def identity(info):
+            return str(info.get("mid")) if info.get("logged_in") else ""
+        changed = identity(self.session_info) != identity(nav)
         self.session_info = nav
         if nav.get("logged_in"):
             self.session_label.setText(f"已登录：{nav.get('uname') or nav.get('mid')}\nUID {nav.get('mid')}")
@@ -260,9 +271,22 @@ class MainWindow(QWidget):
         #登录页自己也刷新一下状态卡
         if hasattr(self.login_page, "refresh_status"):
             self.login_page.refresh_status()
+        if changed:
+            self.assets_page.invalidate_session()
+            self.live_page.invalidate()
+            self.video_page.invalidate()
+        if nav.get("logged_in") and self._pending_login_nav is not None:
+            destination = self._pending_login_nav
+            self._pending_login_nav = None
+            self.go_level1(destination)
+            if destination == 1:
+                self.live_page.load()
+        elif changed and self.stack.currentWidget() is self.assets_page:
+            self.assets_page.load()
 
     def closeEvent(self, event) -> None:  # noqa: N802 - Qt 命名
         """关窗前取消所有下载、停掉缩略图线程池，避免后台线程继续跑。"""
+        self._closing = True
         try:
             self.tracker.stop_all()
         except Exception:

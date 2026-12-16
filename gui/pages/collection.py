@@ -27,6 +27,7 @@ class CollectionPage(Page):
         bar = QHBoxLayout()
         self.info = QLabel(f"act_id={act_id}，正在加载…")
         self.info.setObjectName("PageDesc")
+        self.info.setWordWrap(True)
         bar.addWidget(self.info, 1)
         self.sel_all = primary_button("全选")
         self.sel_all.clicked.connect(lambda: self.grid.select_all(True))
@@ -40,6 +41,7 @@ class CollectionPage(Page):
         self.body.addLayout(bar)
 
         self.grid = AssetGrid(self.thumbs)
+        self.setup_selection(self.grid, self.dl_sel, bar)
         self.body.addWidget(self.grid, 1)
 
         self.load()
@@ -59,6 +61,7 @@ class CollectionPage(Page):
     def _on_detail(self, res: dict) -> None:
         self.cards = res.get("cards", [])
         name = res.get("name") or f"收藏集 {self.act_id}"
+        self.title = name
         self.info.setText(f"{name} · {len(self.cards)} 张卡片（原图）")
         self.win.set_page_title(self, name)
         self.grid.clear_cards()
@@ -69,8 +72,9 @@ class CollectionPage(Page):
             data = dict(c)
             data["_folder"] = f"collection_{self.act_id}"
             self.grid.add_card(data, c.get("name") or "未命名卡片", sub, c.get("img", ""))
-        self.dl_sel.setEnabled(bool(self.cards))
         self.dl_all.setEnabled(bool(self.cards))
+        self.dl_all.setText(f"全部下载（{len(self.cards)}）")
+        self.sel_all.setText(f"全选当前（{len(self.cards)}）")
 
     def _on_error(self, code: int, msg: str) -> None:
         self.info.setText(f"加载失败：{msg}")

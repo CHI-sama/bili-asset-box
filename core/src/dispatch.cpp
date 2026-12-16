@@ -4,6 +4,7 @@
 #include <map>
 
 #include "api.h"
+#include "job.h"
 #include "ratelimit.h"
 #include "util.h"
 #include "win_util.h"
@@ -37,6 +38,7 @@ const std::map<std::string, Handler>& table() {
         //视频
         {"video_info", api_video_info},
         {"video_playurl", api_video_playurl},
+        {"video_environment", video_environment},
         //杂项
         {"open_url",
          [](const json& a) -> json {

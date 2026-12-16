@@ -12,7 +12,7 @@ import subprocess
 from PySide6.QtWidgets import QFileDialog, QFormLayout, QHBoxLayout, QLabel, QLineEdit, QSpinBox, QVBoxLayout
 
 from ..core_bridge import save_settings
-from ..widgets.common import card, primary_button
+from ..widgets.common import api_async, card, primary_button
 from .base import Page
 
 
@@ -75,7 +75,6 @@ class SettingsPage(Page):
         self.conc.setRange(1, 8)
         self.conc.setMaximumWidth(150)
         self.conc.setValue(int(self.settings.get("concurrency", 6)))
-        self.conc.valueChanged.connect(lambda v: save_settings({**self.settings, "concurrency": v}))
         form2.addRow("并发下载数", self.conc)
 
         self.api_ms = QSpinBox()
@@ -103,12 +102,19 @@ class SettingsPage(Page):
         lay2.addLayout(form2)
         save_row = QHBoxLayout()
         save = primary_button("保存设置")
+        self.save_button = save
         save.setMinimumWidth(140)
         save.clicked.connect(self.save)
         save_row.addWidget(save)
         save_row.addStretch(1)
         lay2.addLayout(save_row)
         self.body.addWidget(frame2)
+        self.dirty = QLabel("设置已保存")
+        self.body.addWidget(self.dirty)
+        for control in (self.dir_edit, self.ffmpeg_edit, self.repo_edit):
+            control.textChanged.connect(lambda *_args: self.dirty.setText("有未保存的修改"))
+        for control in (self.conc, self.api_ms, self.file_ms, self.kbps):
+            control.valueChanged.connect(lambda *_args: self.dirty.setText("有未保存的修改"))
         self.body.addStretch(1)
 
     #工具
@@ -141,6 +147,8 @@ class SettingsPage(Page):
 
     #保存
     def save(self) -> None:
+        if not self.save_button.isEnabled():
+            return
         new = dict(self.settings)
         new.update(
             {
@@ -153,18 +161,20 @@ class SettingsPage(Page):
                 "per_file_kbps": int(self.kbps.value()),
             }
         )
-        save_settings(new)
-        self.settings.update(new)
         try:
-            self.core.call(
-                "rate_configure",
-                {
-                    "api_interval_ms": new["api_interval_ms"],
-                    "file_interval_ms": new["file_interval_ms"],
-                    "per_file_kbps": new["per_file_kbps"],
-                },
-            )
-        except Exception as exc:
-            self.notify(f"限速未生效：{exc}", "error")
+            save_settings(new)
+        except OSError as error:
+            self.notify(f"设置保存失败：{error}", "error")
             return
-        self.notify("设置已保存", "ok")
+        self.settings.update(new)
+        self.dirty.setText("设置已保存")
+        self.save_button.setEnabled(False)
+        self.win.video_page.refresh_environment()
+        def applied(result):
+            self.save_button.setEnabled(True)
+            self.notify("设置已保存并生效", "ok")
+        def failed(code, message):
+            self.save_button.setEnabled(True)
+            self.notify(f"设置已保存；限速更新失败：{message}", "warn")
+        api_async(self.core, "rate_configure", {key: new[key] for key in ("api_interval_ms", "file_interval_ms", "per_file_kbps")},
+                  applied, failed)

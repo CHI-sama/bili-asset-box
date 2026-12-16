@@ -1,0 +1,718 @@
+{
+  "results": {
+    "passed": 59,
+    "total": 59,
+    "checks": [
+      {
+        "name": "video_parse_enables_only_when_ready",
+        "passed": true
+      },
+      {
+        "name": "video_quality_uses_available_streams",
+        "passed": true
+      },
+      {
+        "name": "video_parts_have_distinct_identity",
+        "passed": true
+      },
+      {
+        "name": "editing_video_invalidates_download",
+        "passed": true
+      },
+      {
+        "name": "failed_parse_cannot_download_previous_video",
+        "passed": true
+      },
+      {
+        "name": "missing_ffmpeg_disables_download",
+        "passed": true
+      },
+      {
+        "name": "anonymous_session_refresh_preserves_current_video",
+        "passed": true
+      },
+      {
+        "name": "out_of_order_video_response_ignored",
+        "passed": true
+      },
+      {
+        "name": "live_loaded_download_enabled",
+        "passed": true
+      },
+      {
+        "name": "failed_live_load_clears_old_assets",
+        "passed": true
+      },
+      {
+        "name": "empty_selection_download_disabled",
+        "passed": true
+      },
+      {
+        "name": "empty_selection_does_not_start_bulk_download",
+        "passed": true
+      },
+      {
+        "name": "selected_count_visible",
+        "passed": true
+      },
+      {
+        "name": "selection_retained_across_groups",
+        "passed": true
+      },
+      {
+        "name": "multiple_groups_selected",
+        "passed": true
+      },
+      {
+        "name": "selected_download_includes_hidden_group",
+        "passed": true
+      },
+      {
+        "name": "suit_filename_extension_not_duplicated",
+        "passed": true
+      },
+      {
+        "name": "clear_selection_clears_hidden_groups",
+        "passed": true
+      },
+      {
+        "name": "card_click_checks_asset",
+        "passed": true
+      },
+      {
+        "name": "space_toggles_checkbox",
+        "passed": true
+      },
+      {
+        "name": "enter_activates_preview",
+        "passed": true
+      },
+      {
+        "name": "double_click_does_not_change_selection",
+        "passed": true
+      },
+      {
+        "name": "double_click_activates_preview",
+        "passed": true
+      },
+      {
+        "name": "rapid_clicks_keep_both_selections",
+        "passed": true
+      },
+      {
+        "name": "back_returns_to_original_navigation",
+        "passed": true
+      },
+      {
+        "name": "failed_assets_load_remains_retryable",
+        "passed": true
+      },
+      {
+        "name": "login_resumes_requested_page",
+        "passed": true
+      },
+      {
+        "name": "emote_selection_retained_across_packages",
+        "passed": true
+      },
+      {
+        "name": "login_resumes_live_room",
+        "passed": true
+      },
+      {
+        "name": "search_first_page_counts",
+        "passed": true
+      },
+      {
+        "name": "filtered_empty_explains_loaded_subset",
+        "passed": true
+      },
+      {
+        "name": "pagination_deduplicates_and_stops",
+        "passed": true
+      },
+      {
+        "name": "pagination_keeps_all_loaded_results",
+        "passed": true
+      },
+      {
+        "name": "stale_search_response_ignored",
+        "passed": true
+      },
+      {
+        "name": "editing_settings_does_not_write_disk",
+        "passed": true
+      },
+      {
+        "name": "save_updates_memory_and_disk_together",
+        "passed": true
+      },
+      {
+        "name": "session_refresh_keeps_ui_responsive",
+        "passed": true
+      },
+      {
+        "name": "task_history_persists_terminal_state",
+        "passed": true
+      },
+      {
+        "name": "task_history_keeps_per_file_errors",
+        "passed": true
+      },
+      {
+        "name": "terminal_job_freed",
+        "passed": true
+      },
+      {
+        "name": "video_history_keeps_actual_quality_and_output",
+        "passed": true
+      },
+      {
+        "name": "completed_video_clears_stale_merging_phase",
+        "passed": true
+      },
+      {
+        "name": "retry_only_includes_failed_files",
+        "passed": true
+      },
+      {
+        "name": "per_task_cancel_targets_selected_job",
+        "passed": true
+      },
+      {
+        "name": "history_restored_after_restart",
+        "passed": true
+      },
+      {
+        "name": "unfinished_task_requires_manual_resume",
+        "passed": true
+      },
+      {
+        "name": "unfinished_task_can_resume",
+        "passed": true
+      },
+      {
+        "name": "completed_history_remains_visible",
+        "passed": true
+      },
+      {
+        "name": "completed_task_opens_output_directory",
+        "passed": true
+      },
+      {
+        "name": "completed_task_opens_file_details",
+        "passed": true
+      },
+      {
+        "name": "active_filter_hides_completed_history",
+        "passed": true
+      },
+      {
+        "name": "minimum_window_remains_960",
+        "passed": true
+      },
+      {
+        "name": "task_title_column_readable",
+        "passed": true
+      },
+      {
+        "name": "preview_uses_original_dimensions",
+        "passed": true
+      },
+      {
+        "name": "preview_reports_image_format",
+        "passed": true
+      },
+      {
+        "name": "animated_preview_plays_multiple_frames",
+        "passed": true
+      },
+      {
+        "name": "animated_preview_keeps_intrinsic_dimensions",
+        "passed": true
+      },
+      {
+        "name": "preview_can_select_asset",
+        "passed": true
+      },
+      {
+        "name": "preview_can_unselect_asset",
+        "passed": true
+      }
+    ]
+  },
+  "native-results": {
+    "passed": 23,
+    "total": 23,
+    "checks": [
+      {
+        "name": "native_ffmpeg_preflight_ready",
+        "passed": true
+      },
+      {
+        "name": "native_missing_ffmpeg_preflight",
+        "passed": true
+      },
+      {
+        "name": "native_partial_preserves_success_and_failure",
+        "passed": true
+      },
+      {
+        "name": "native_partial_has_file_level_error",
+        "passed": true
+      },
+      {
+        "name": "native_existing_file_skipped",
+        "passed": true
+      },
+      {
+        "name": "native_all_fail_is_failed",
+        "passed": true
+      },
+      {
+        "name": "native_per_task_cancellation",
+        "passed": true
+      },
+      {
+        "name": "native_finished_history_survives_reload",
+        "passed": true
+      },
+      {
+        "name": "real_search_returns_openable_suits",
+        "passed": true
+      },
+      {
+        "name": "real_suit_detail_has_downloadable_assets",
+        "passed": true
+      },
+      {
+        "name": "real_collection_has_original_cards",
+        "passed": true
+      },
+      {
+        "name": "real_original_card_download_decodes",
+        "passed": true
+      },
+      {
+        "name": "real_video_parse_has_multiple_parts",
+        "passed": true
+      },
+      {
+        "name": "concurrent_parts_and_duplicate_handled",
+        "passed": true
+      },
+      {
+        "name": "concurrent_parts_publish_distinct_files",
+        "passed": true
+      },
+      {
+        "name": "duplicate_active_video_reports_reason",
+        "passed": true
+      },
+      {
+        "name": "actual_quality_in_output_name",
+        "passed": true
+      },
+      {
+        "name": "video_progress_counts_final_output",
+        "passed": true
+      },
+      {
+        "name": "video_temporary_directories_isolated",
+        "passed": true
+      },
+      {
+        "name": "video_temporary_files_cleaned",
+        "passed": true
+      },
+      {
+        "name": "video_1_fully_decodes",
+        "passed": true
+      },
+      {
+        "name": "video_2_fully_decodes",
+        "passed": true
+      },
+      {
+        "name": "existing_video_is_skipped_without_overwrite",
+        "passed": true
+      }
+    ]
+  },
+  "delivery-results": {
+    "passed": 50,
+    "total": 50,
+    "checks": [
+      {
+        "name": "terminal_delivery_1",
+        "passed": true
+      },
+      {
+        "name": "terminal_delivery_2",
+        "passed": true
+      },
+      {
+        "name": "terminal_delivery_3",
+        "passed": true
+      },
+      {
+        "name": "terminal_delivery_4",
+        "passed": true
+      },
+      {
+        "name": "terminal_delivery_5",
+        "passed": true
+      },
+      {
+        "name": "terminal_delivery_6",
+        "passed": true
+      },
+      {
+        "name": "terminal_delivery_7",
+        "passed": true
+      },
+      {
+        "name": "terminal_delivery_8",
+        "passed": true
+      },
+      {
+        "name": "terminal_delivery_9",
+        "passed": true
+      },
+      {
+        "name": "terminal_delivery_10",
+        "passed": true
+      },
+      {
+        "name": "terminal_delivery_11",
+        "passed": true
+      },
+      {
+        "name": "terminal_delivery_12",
+        "passed": true
+      },
+      {
+        "name": "terminal_delivery_13",
+        "passed": true
+      },
+      {
+        "name": "terminal_delivery_14",
+        "passed": true
+      },
+      {
+        "name": "terminal_delivery_15",
+        "passed": true
+      },
+      {
+        "name": "terminal_delivery_16",
+        "passed": true
+      },
+      {
+        "name": "terminal_delivery_17",
+        "passed": true
+      },
+      {
+        "name": "terminal_delivery_18",
+        "passed": true
+      },
+      {
+        "name": "terminal_delivery_19",
+        "passed": true
+      },
+      {
+        "name": "terminal_delivery_20",
+        "passed": true
+      },
+      {
+        "name": "terminal_delivery_21",
+        "passed": true
+      },
+      {
+        "name": "terminal_delivery_22",
+        "passed": true
+      },
+      {
+        "name": "terminal_delivery_23",
+        "passed": true
+      },
+      {
+        "name": "terminal_delivery_24",
+        "passed": true
+      },
+      {
+        "name": "terminal_delivery_25",
+        "passed": true
+      },
+      {
+        "name": "terminal_delivery_26",
+        "passed": true
+      },
+      {
+        "name": "terminal_delivery_27",
+        "passed": true
+      },
+      {
+        "name": "terminal_delivery_28",
+        "passed": true
+      },
+      {
+        "name": "terminal_delivery_29",
+        "passed": true
+      },
+      {
+        "name": "terminal_delivery_30",
+        "passed": true
+      },
+      {
+        "name": "terminal_delivery_31",
+        "passed": true
+      },
+      {
+        "name": "terminal_delivery_32",
+        "passed": true
+      },
+      {
+        "name": "terminal_delivery_33",
+        "passed": true
+      },
+      {
+        "name": "terminal_delivery_34",
+        "passed": true
+      },
+      {
+        "name": "terminal_delivery_35",
+        "passed": true
+      },
+      {
+        "name": "terminal_delivery_36",
+        "passed": true
+      },
+      {
+        "name": "terminal_delivery_37",
+        "passed": true
+      },
+      {
+        "name": "terminal_delivery_38",
+        "passed": true
+      },
+      {
+        "name": "terminal_delivery_39",
+        "passed": true
+      },
+      {
+        "name": "terminal_delivery_40",
+        "passed": true
+      },
+      {
+        "name": "terminal_delivery_41",
+        "passed": true
+      },
+      {
+        "name": "terminal_delivery_42",
+        "passed": true
+      },
+      {
+        "name": "terminal_delivery_43",
+        "passed": true
+      },
+      {
+        "name": "terminal_delivery_44",
+        "passed": true
+      },
+      {
+        "name": "terminal_delivery_45",
+        "passed": true
+      },
+      {
+        "name": "terminal_delivery_46",
+        "passed": true
+      },
+      {
+        "name": "terminal_delivery_47",
+        "passed": true
+      },
+      {
+        "name": "terminal_delivery_48",
+        "passed": true
+      },
+      {
+        "name": "terminal_delivery_49",
+        "passed": true
+      },
+      {
+        "name": "terminal_delivery_50",
+        "passed": true
+      }
+    ]
+  },
+  "package-results": {
+    "passed": 41,
+    "total": 41,
+    "checks": [
+      {
+        "name": "bundled_gui.version",
+        "passed": true
+      },
+      {
+        "name": "bundled_gui.widgets.preview",
+        "passed": true
+      },
+      {
+        "name": "bundled_gui.pages.video",
+        "passed": true
+      },
+      {
+        "name": "bundled_gui.pages.downloads",
+        "passed": true
+      },
+      {
+        "name": "bundled_gui.core_bridge",
+        "passed": true
+      },
+      {
+        "name": "bundled_video_preflight",
+        "passed": true
+      },
+      {
+        "name": "bundled_task_retry_and_details",
+        "passed": true
+      },
+      {
+        "name": "bundled_task_persistence",
+        "passed": true
+      },
+      {
+        "name": "source_matches_gui.app",
+        "passed": true
+      },
+      {
+        "name": "source_matches_gui.core_bridge",
+        "passed": true
+      },
+      {
+        "name": "source_matches_gui.icon",
+        "passed": true
+      },
+      {
+        "name": "source_matches_gui.main_window",
+        "passed": true
+      },
+      {
+        "name": "source_matches_gui.paths",
+        "passed": true
+      },
+      {
+        "name": "source_matches_gui.theme",
+        "passed": true
+      },
+      {
+        "name": "source_matches_gui.version",
+        "passed": true
+      },
+      {
+        "name": "source_matches_gui",
+        "passed": true
+      },
+      {
+        "name": "source_matches_gui.pages.assets",
+        "passed": true
+      },
+      {
+        "name": "source_matches_gui.pages.base",
+        "passed": true
+      },
+      {
+        "name": "source_matches_gui.pages.browse",
+        "passed": true
+      },
+      {
+        "name": "source_matches_gui.pages.collection",
+        "passed": true
+      },
+      {
+        "name": "source_matches_gui.pages.downloads",
+        "passed": true
+      },
+      {
+        "name": "source_matches_gui.pages.feedback",
+        "passed": true
+      },
+      {
+        "name": "source_matches_gui.pages.live",
+        "passed": true
+      },
+      {
+        "name": "source_matches_gui.pages.login",
+        "passed": true
+      },
+      {
+        "name": "source_matches_gui.pages.settings",
+        "passed": true
+      },
+      {
+        "name": "source_matches_gui.pages.suit",
+        "passed": true
+      },
+      {
+        "name": "source_matches_gui.pages.video",
+        "passed": true
+      },
+      {
+        "name": "source_matches_gui.pages",
+        "passed": true
+      },
+      {
+        "name": "source_matches_gui.widgets.common",
+        "passed": true
+      },
+      {
+        "name": "source_matches_gui.widgets.grid",
+        "passed": true
+      },
+      {
+        "name": "source_matches_gui.widgets.preview",
+        "passed": true
+      },
+      {
+        "name": "source_matches_gui.widgets.thumbs",
+        "passed": true
+      },
+      {
+        "name": "source_matches_gui.widgets",
+        "passed": true
+      },
+      {
+        "name": "bundled_canonical_version",
+        "passed": true
+      },
+      {
+        "name": "windows_exe_version_matches",
+        "passed": true
+      },
+      {
+        "name": "bundled_native_matches_current_build",
+        "passed": true
+      },
+      {
+        "name": "canonical_ca_bundled",
+        "passed": true
+      },
+      {
+        "name": "packaged_app_stays_running",
+        "passed": true
+      },
+      {
+        "name": "packaged_core_initialized",
+        "passed": true
+      },
+      {
+        "name": "packaged_startup_without_exceptions",
+        "passed": true
+      },
+      {
+        "name": "smoke_process_stopped",
+        "passed": true
+      }
+    ]
+  }
+}

@@ -1,0 +1,178 @@
+[
+  {
+    "name": "login_does_not_resume_assets",
+    "reproduced": true,
+    "detail": {
+      "asset_calls_before": 1,
+      "asset_calls_after": 1,
+      "hint": "加载失败：请先登录",
+      "logged_in": true
+    }
+  },
+  {
+    "name": "back_from_my_assets_returns_discovery",
+    "reproduced": true,
+    "detail": {
+      "actual_page": "发现",
+      "expected_page": "我的"
+    }
+  },
+  {
+    "name": "highlight_and_download_selected_mismatch",
+    "reproduced": true,
+    "detail": {
+      "highlighted": 1,
+      "checked": 0,
+      "download_files": 3,
+      "total_files": 3
+    }
+  },
+  {
+    "name": "changing_group_discards_checks",
+    "reproduced": true,
+    "detail": {
+      "checked_before": 1,
+      "checked_after": 0
+    }
+  },
+  {
+    "name": "empty_selection_rules_differ_by_page",
+    "reproduced": true,
+    "detail": {
+      "collection_action": "先勾选要下载的卡片",
+      "suit_action": "下载当前分组的全部素材"
+    }
+  },
+  {
+    "name": "failed_room_load_reuses_previous_room_assets",
+    "reproduced": true,
+    "detail": {
+      "last_loaded_room": "100",
+      "failed_requested_room": "200",
+      "download_path": "fixture-downloads/live_200/样本房间A表情包/表情甲.png",
+      "hint": "拉取失败：流程评审模拟房间加载失败"
+    }
+  },
+  {
+    "name": "search_ignores_server_total",
+    "reproduced": true,
+    "detail": {
+      "server_total": 45,
+      "shown_hint": "共 1 条结果，显示 1 条；双击卡片查看详情。",
+      "request": {
+        "keyword": "评审样本",
+        "pn": 1,
+        "ps": 30
+      },
+      "buttons": [
+        "搜索"
+      ]
+    }
+  },
+  {
+    "name": "filtered_empty_is_labeled_no_search_results",
+    "reproduced": true,
+    "detail": {
+      "server_total": 45,
+      "cached_items": 1,
+      "filter": "只看收藏集",
+      "hint": "没有结果，换个关键词试试。"
+    }
+  },
+  {
+    "name": "keyboard_enter_does_not_open_detail",
+    "reproduced": true,
+    "detail": {
+      "enter_activation_events": 0,
+      "detail_pages": 0
+    }
+  },
+  {
+    "name": "different_video_parts_share_output_name",
+    "reproduced": true,
+    "detail": {
+      "first_cid": 101,
+      "second_cid": 102,
+      "first_output": "fixture-downloads/videos/多分P评审样片.mp4",
+      "second_output": "fixture-downloads/videos/多分P评审样片.mp4"
+    }
+  },
+  {
+    "name": "failed_video_parse_keeps_previous_download_enabled",
+    "reproduced": true,
+    "detail": {
+      "download_enabled": true,
+      "title": "解析失败",
+      "retained_video": "BV17x411w7KC",
+      "parts": 2
+    }
+  },
+  {
+    "name": "completed_tasks_summary_says_no_tasks",
+    "reproduced": true,
+    "detail": {
+      "visible_history_rows": 4,
+      "summary": "暂无任务",
+      "buttons": [
+        "取消全部"
+      ],
+      "retained_active_metadata": 0
+    }
+  },
+  {
+    "name": "task_completion_does_not_open_or_reveal_files",
+    "reproduced": true,
+    "detail": {
+      "buttons": [
+        "取消全部"
+      ]
+    }
+  },
+  {
+    "name": "requested_minimum_window_width_expands",
+    "reproduced": false,
+    "detail": {
+      "requested_width": 960,
+      "actual_width": 960,
+      "initial_width": 1180,
+      "minimum_hint_width": 1071,
+      "minimum_width": 960
+    }
+  },
+  {
+    "name": "minimum_window_hides_task_names",
+    "reproduced": true,
+    "detail": {
+      "window_width": 960,
+      "task_title_column_width": 26,
+      "state_column_width": 90,
+      "progress_column_width": 190,
+      "detail_column_width": 330
+    }
+  },
+  {
+    "name": "concurrency_saved_before_explicit_save",
+    "reproduced": true,
+    "detail": {
+      "persisted_value_without_save": 5,
+      "in_memory_value": 6
+    }
+  },
+  {
+    "name": "session_refresh_blocks_gui_event_loop",
+    "reproduced": true,
+    "detail": {
+      "simulated_api_delay_ms": 700,
+      "scheduled_ui_marker_ms": 20,
+      "actual_ui_marker_ms": 712
+    }
+  },
+  {
+    "name": "download_history_not_restored_on_new_window",
+    "reproduced": true,
+    "detail": {
+      "previous_history_rows": 4,
+      "restored_history_rows": 0
+    }
+  }
+]

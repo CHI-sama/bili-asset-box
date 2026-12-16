@@ -21,7 +21,7 @@ class Job {
 public:
     int32_t id = 0;
     json spec;
-    std::string state = "pending";  // pending / running / done / failed / cancelled
+    std::string state = "pending";
     std::atomic<bool> cancel{false};
 
     //事件队列：worker 里 push，poll 里 drain
@@ -31,12 +31,12 @@ public:
     bool finished = false;
 
     //统计
-    int total = 0;
-    int done = 0;
-    int skipped = 0;
-    int failed = 0;
-    int64_t bytes_done = 0;
-    int64_t bytes_total = 0;
+    std::atomic<int> total{0};
+    std::atomic<int> done{0};
+    std::atomic<int> skipped{0};
+    std::atomic<int> failed{0};
+    std::atomic<int64_t> bytes_done{0};
+    std::atomic<int64_t> bytes_total{0};
 
     std::thread worker;
 
@@ -72,5 +72,6 @@ private:
 
 //任务执行体（在 worker 线程里跑）
 void run_job(std::shared_ptr<Job> job);
+json video_environment(const json& args);
 
 }  // namespace bc

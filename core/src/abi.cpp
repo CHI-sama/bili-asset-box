@@ -204,27 +204,25 @@ BC_API int BC_CALL bc_job_poll(int32_t job_id, int32_t timeout_ms, char** out_js
     return guard("job_poll", out_json, [&]() -> json {
         auto job = bc::JobManager::instance().get(job_id);
         if (!job) throw bc::Error(-1, "任务不存在");
-        {
-            //最多等 timeout_ms，期间有事件或任务结束就醒
-            std::unique_lock<std::mutex> lk(job->mutex);
-            if (job->events.empty() && !job->finished && timeout_ms > 0) {
-                job->cv.wait_for(lk, std::chrono::milliseconds(timeout_ms), [&]() {
-                    return !job->events.empty() || job->finished;
-                });
-            } else if (job->events.empty() && !job->finished) {
-                job->cv.wait_for(lk, std::chrono::milliseconds(1));
-            }
+        std::unique_lock<std::mutex> lk(job->mutex);
+        if (job->events.empty() && !job->finished && timeout_ms > 0) {
+            job->cv.wait_for(lk, std::chrono::milliseconds(timeout_ms), [&]() {
+                return !job->events.empty() || job->finished;
+            });
+        } else if (job->events.empty() && !job->finished) {
+            job->cv.wait_for(lk, std::chrono::milliseconds(1));
         }
         json events = json::array();
-        for (auto& e : job->drain()) events.push_back(e);
+        for (auto& event : job->events) events.push_back(std::move(event));
+        job->events.clear();
         json out = {{"events", events},
                     {"finished", job->finished},
                     {"state", job->state},
-                    {"total", job->total},
-                    {"done", job->done},
-                    {"skipped", job->skipped},
-                    {"failed", job->failed},
-                    {"bytes_done", job->bytes_done}};
+                    {"total", job->total.load()},
+                    {"done", job->done.load()},
+                    {"skipped", job->skipped.load()},
+                    {"failed", job->failed.load()},
+                    {"bytes_done", job->bytes_done.load()}};
         return out;
     });
 }
