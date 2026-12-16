@@ -87,7 +87,7 @@ class DownloadsPage(Page):
         bar = QProgressBar()
         bar.setRange(0, max(1, total))
         bar.setValue(0)
-        bar.setFormat("%v / %m")
+        bar.setFormat("完成 %v / %m")
         self.table.setCellWidget(row, 2, bar)
         self.table.setItem(row, 3, QTableWidgetItem(f"{total} 个文件"))
         self.empty.hide()
@@ -117,9 +117,10 @@ class DownloadsPage(Page):
         elif kind == "file_error":
             info["failed"] += 1
             if isinstance(bar, QProgressBar):
-                bar.setValue(info["done"] + info["failed"])
+                bar.setValue(info["done"])
+            info["message"] = str(ev.get("message", "未知错误"))
             self.table.setItem(row, 1, QTableWidgetItem("出错"))
-            self.table.setItem(row, 3, QTableWidgetItem(str(ev.get("message", "未知错误"))))
+            self.table.setItem(row, 3, QTableWidgetItem(info["message"]))
         elif kind == "progress":
             #单文件进度：显示在"说明"列，不动总进度条
             if ev.get("total"):
@@ -129,17 +130,23 @@ class DownloadsPage(Page):
             self.table.setItem(row, 1, QTableWidgetItem("下载中"))
             self.table.setItem(row, 3, QTableWidgetItem(str(ev.get("name", ""))))
         elif kind == "fatal":
+            info["message"] = str(ev.get("message", ""))
             self.table.setItem(row, 1, QTableWidgetItem("失败"))
-            self.table.setItem(row, 3, QTableWidgetItem(str(ev.get("message", ""))))
+            self.table.setItem(row, 3, QTableWidgetItem(info["message"]))
 
     def _on_progress(self, p: dict) -> None:
         info = self.rows.get(p.get("job_id"))
         if not info:
             return
-        info["done"] = p.get("done", info["done"])
+        info["total"] = p.get("total", info["total"])
+        info["done"] = p.get("done", info["done"]) + p.get("skipped", 0)
         info["failed"] = p.get("failed", info["failed"])
+        bar = self.table.cellWidget(info["row"], 2)
+        if isinstance(bar, QProgressBar):
+            bar.setRange(0, max(1, info["total"]))
+            bar.setValue(info["done"])
         state = p.get("state", "")
-        label = {"running": "下载中", "done": "完成", "failed": "失败", "cancelled": "已取消"}.get(state, state)
+        label = {"running": "下载中", "done": "完成", "partial": "部分失败", "failed": "失败", "cancelled": "已取消"}.get(state, state)
         self.table.setItem(info["row"], 1, QTableWidgetItem(label))
         self._refresh_summary()
 
@@ -149,20 +156,24 @@ class DownloadsPage(Page):
             return
         row = info["row"]
         state = p.get("state", "done")
-        text = {
-            "done": f"完成 · 成功 {p.get('done',0)} · 跳过 {p.get('skipped',0)} · 失败 {p.get('failed',0)}",
-            "cancelled": "已取消",
-            "failed": f"失败：{p.get('message', '见日志')}",
-        }.get(state, state)
-        self.table.setItem(row, 1, QTableWidgetItem("完成" if state == "done" else ("已取消" if state == "cancelled" else "失败")))
+        label = {"done": "完成", "partial": "部分失败", "failed": "失败", "cancelled": "已取消"}.get(state, state)
+        text = f"{label} · 成功 {p.get('done', 0)} · 跳过 {p.get('skipped', 0)} · 失败 {p.get('failed', 0)}"
+        message = p.get("message") or info.get("message", "")
+        if message and state in ("failed", "partial"):
+            text += f" · {message}"
+        self.table.setItem(row, 1, QTableWidgetItem(label))
         self.table.setItem(row, 3, QTableWidgetItem(text))
         bar = self.table.cellWidget(row, 2)
-        if isinstance(bar, QProgressBar) and state == "done":
-            bar.setValue(bar.maximum())
+        if isinstance(bar, QProgressBar):
+            bar.setRange(0, max(1, p.get("total", info["total"])))
+            completed = p.get("done", 0) + p.get("skipped", 0)
+            bar.setValue(bar.maximum() if state == "done" else completed)
         self.cancel_btn.setEnabled(bool(self.rows))
         self._refresh_summary()
         if state == "done":
             self.win.notify(f"{info['title']}：{text}", "ok")
+        elif state == "partial":
+            self.win.notify(f"{info['title']}：{text}", "warn")
         elif state == "failed":
             self.win.notify(f"{info['title']}：{text}", "error")
 

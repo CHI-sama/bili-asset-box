@@ -18,6 +18,7 @@ class BrowsePage(Page):
 
     def __init__(self, win, parent=None):
         super().__init__(win, parent)
+        self._results: dict | None = None
 
         bar = QHBoxLayout()
         self.input = QLineEdit()
@@ -39,6 +40,7 @@ class BrowsePage(Page):
         self.grid = AssetGrid(self.thumbs)
         self.grid.item_activated.connect(self._open)
         self.body.addWidget(self.grid, 1)
+        self.kind.currentIndexChanged.connect(self._apply_filter)
 
     #搜索
     def search(self) -> None:
@@ -52,7 +54,13 @@ class BrowsePage(Page):
 
     def _on_result(self, res: dict) -> None:
         self.btn.setEnabled(True)
-        items = res.get("items", [])
+        self._results = res
+        self._apply_filter()
+
+    def _apply_filter(self) -> None:
+        if self._results is None or not self.btn.isEnabled():
+            return
+        items = self._results.get("items", [])
         mode = self.kind.currentIndex()
         self.grid.clear_cards()
         shown = 0

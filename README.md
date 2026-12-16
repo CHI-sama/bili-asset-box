@@ -23,6 +23,8 @@ C++ 负责所有网络与磁盘 I/O（编译成 `bili_core.dll`），Python + Py
 
 界面细节：深色主题、卡片网格可多选、缩略图异步加载并落盘缓存、任务页实时进度、断点续传、失败重试、自动跳过已下载文件。
 
+下载任务区分「完成」「部分失败」「失败」和「已取消」，进度条统计成功下载与跳过的文件，失败原因保留在说明列。切换发现页的素材类型时，直接筛选当前搜索结果。
+
 ## 运行依赖
 
 | 依赖 | 是否必需 | 说明 |
@@ -156,6 +158,8 @@ PyInstaller onedir 打包，产物 `dist\BiliAssetBox\BiliAssetBox.exe`（约 11
 :: 4) 编译内核 → build/bin/bili_core.dll
 .venv\Scripts\python.exe scripts\build_core.py
 ```
+
+依赖下载、源码运行和 exe 打包统一使用 `third_party/cacert.pem`。
 
 ---
 

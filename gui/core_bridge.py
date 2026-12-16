@@ -120,7 +120,7 @@ class Core:
         cfg = {
             "data_dir": str(ROOT / "data"),
             "cache_dir": str(ROOT / ".cache"),
-            "ca_bundle": str(BUNDLE_DIR / "third_party" / "ca-bundle.crt"),
+            "ca_bundle": str(BUNDLE_DIR / "third_party" / "cacert.pem"),
             "log_file": str(ROOT / "data" / "logs" / "core.log"),
         }
         if config:
@@ -259,6 +259,7 @@ class JobTracker(QObject):
             info = self.jobs[jid]
             info.update(
                 {
+                    "total": r.get("total", info["total"]),
                     "done": r.get("done", info["done"]),
                     "skipped": r.get("skipped", info["skipped"]),
                     "failed": r.get("failed", info["failed"]),

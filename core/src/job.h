@@ -21,7 +21,7 @@ class Job {
 public:
     int32_t id = 0;
     json spec;
-    std::string state = "pending";  // pending / running / done / failed / cancelled
+    std::string state = "pending";
     std::atomic<bool> cancel{false};
 
     //事件队列：worker 里 push，poll 里 drain

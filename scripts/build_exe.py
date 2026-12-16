@@ -52,7 +52,7 @@ def main() -> int:
         "--paths", str(ROOT),
         "--add-data", f"{ROOT / 'assets'};assets",
         "--add-data", f"{dll};build/bin",
-        "--add-data", f"{ROOT / 'third_party' / 'ca-bundle.crt'};third_party",
+        "--add-data", f"{ROOT / 'third_party' / 'cacert.pem'};third_party",
         str(ROOT / "run.py"),
     ]
     print("[exe] " + " ".join(cmd), flush=True)

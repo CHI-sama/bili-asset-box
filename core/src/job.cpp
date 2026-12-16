@@ -466,6 +466,9 @@ void run_job(std::shared_ptr<Job> job) {
         for (auto& t : pool) t.join();
 
         std::string final_state = job->cancel ? "cancelled" : "done";
+        if (!job->cancel && job->failed > 0) {
+            final_state = job->done + job->skipped > 0 ? "partial" : "failed";
+        }
         job->push({{"type", "done"},
                    {"ok", job->done},
                    {"skipped", job->skipped},
