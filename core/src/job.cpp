@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
+#include <set>
 #include <vector>
 
 #include "api.h"
@@ -36,7 +37,7 @@ struct FileResult {
 //为什么不用 std::system：Windows 上 std::system 会拼成 `cmd /c "..."`，当命令
 //以带空格的引号路径开头时，cmd 会吃掉最外层引号，导致 "文件名语法不正确"。
 //直接 CreateProcessW 没有这个问题，也能正确处理中文路径。
-int run_process(const std::string& cmdline) {
+int run_process(const std::string& cmdline, std::atomic<bool>* cancel = nullptr) {
 #ifdef _WIN32
     std::wstring w = utf8_to_wide(cmdline);
     std::vector<wchar_t> buf(w.begin(), w.end());
@@ -51,7 +52,13 @@ int run_process(const std::string& cmdline) {
                         nullptr, nullptr, &si, &pi)) {
         return -1;
     }
-    WaitForSingleObject(pi.hProcess, INFINITE);
+    while (WaitForSingleObject(pi.hProcess, 100) == WAIT_TIMEOUT) {
+        if (cancel && cancel->load()) {
+            TerminateProcess(pi.hProcess, 1);
+            WaitForSingleObject(pi.hProcess, INFINITE);
+            break;
+        }
+    }
     DWORD code = 1;
     GetExitCodeProcess(pi.hProcess, &code);
     CloseHandle(pi.hThread);
@@ -63,7 +70,9 @@ int run_process(const std::string& cmdline) {
 }
 
 std::string resolve_ffmpeg(const std::string& given) {
-    if (!given.empty() && file_exists(given)) return given;
+    if (!given.empty()) {
+        return file_exists(given) && run_process("\"" + given + "\" -hide_banner -version") == 0 ? given : "";
+    }
     //常见位置：PATH 里 / 用户目录下的便携版
     const char* candidates[] = {
 #ifdef _WIN32
@@ -80,7 +89,7 @@ std::string resolve_ffmpeg(const std::string& given) {
     char buf[MAX_PATH] = {0};
     if (GetEnvironmentVariableA("LOCALAPPDATA", buf, MAX_PATH) > 0) {
         std::string guess = std::string(buf) + "\\ffmpeg\\bin\\ffmpeg.exe";
-        if (file_exists(guess)) return guess;
+        if (file_exists(guess) && run_process("\"" + guess + "\" -hide_banner -version") == 0) return guess;
     }
 #endif
     return {};
@@ -88,12 +97,33 @@ std::string resolve_ffmpeg(const std::string& given) {
 
 //用 ffmpeg 合并音视频
 bool merge_av(const std::string& ffmpeg, const std::string& video, const std::string& audio,
-              const std::string& out) {
-    std::string cmd = "\"" + ffmpeg + "\" -hide_banner -loglevel error -y -i \"" + video +
-                      "\" -i \"" + audio + "\" -c copy -movflags +faststart \"" + out + "\"";
+              const std::string& out, std::atomic<bool>* cancel) {
+    std::string cmd = "\"" + ffmpeg + "\" -hide_banner -loglevel error -n -i \"" + video +
+                      "\"" + (audio.empty() ? "" : " -i \"" + audio + "\"") +
+                      " -c copy -movflags +faststart \"" + out + "\"";
     log_msg("ffmpeg: " + cmd);
-    return run_process(cmd) == 0;
+    return run_process(cmd, cancel) == 0;
 }
+
+std::mutex video_outputs_mutex;
+std::set<std::string> video_outputs;
+
+struct VideoWorkspace {
+    std::string output;
+    std::string directory;
+    explicit VideoWorkspace(const std::string& path) : output(path) {
+        std::lock_guard<std::mutex> lock(video_outputs_mutex);
+        if (!video_outputs.insert(output).second) throw Error(-1, "相同的视频正在下载，请查看任务列表");
+    }
+    ~VideoWorkspace() {
+        if (!directory.empty()) {
+            std::error_code error;
+            std::filesystem::remove_all(std::filesystem::u8path(directory), error);
+        }
+        std::lock_guard<std::mutex> lock(video_outputs_mutex);
+        video_outputs.erase(output);
+    }
+};
 
 //在 worker 线程里下载一个文件，负责发事件
 void download_one(const std::shared_ptr<Job>& job, int index, const json& item,
@@ -302,6 +332,7 @@ std::shared_ptr<Job> JobManager::get(int32_t id) {
 bool JobManager::start(int32_t id) {
     auto job = get(id);
     if (!job) return false;
+    std::lock_guard<std::mutex> lock(job->mutex);
     if (job->state == "running") return true;
     if (job->finished) return false;
     job->state = "running";
@@ -366,22 +397,42 @@ void run_job(std::shared_ptr<Job> job) {
             json audios = play.value("audios", json::array());
             if (videos.empty()) throw Error(-3, "没有拿到可用的视频流（可能需要大会员或登录）");
 
-            json best = videos[0];
+            auto chosen = std::find_if(videos.begin(), videos.end(), [qn](const json& stream) {
+                return stream.value("quality", 0) <= qn;
+            });
+            if (chosen == videos.end()) throw Error(-8, "当前分P没有符合清晰度上限的视频流，请重新选择清晰度");
+            json best = *chosen;
             std::string vurl = best.value("url", "");
             if (vurl.empty()) throw Error(-3, "视频流地址为空");
             std::string aurl = audios.empty() ? "" : audios[0].value("url", "");
 
             ensure_dir(dir);
-            std::string safe = sanitize_filename(name, 80);
-            std::string vtmp = path_join(dir, safe + ".video.m4s");
-            std::string atmp = path_join(dir, safe + ".audio.m4s");
+            int quality = best.value("quality", 0);
+            std::string safe = sanitize_filename(name, 60) + "_" + sanitize_filename(bvid, 20) +
+                               "_cid" + std::to_string(cid) + "_q" + std::to_string(quality);
             std::string out = path_join(dir, safe + ".mp4");
+            VideoWorkspace workspace(out);
+            job->total = 1;
+            job->push({{"type", "log"}, {"message", "实际清晰度 q" + std::to_string(quality)}, {"quality", quality}});
+            if (file_exists(out) && file_size(out) > 0) {
+                job->skipped = 1;
+                job->bytes_done = (int64_t)file_size(out);
+                job->push({{"type", "file_skip"}, {"index", 0}, {"path", out}});
+                job->push({{"type", "done"}, {"output", out}, {"skipped", 1}});
+                job->finish("done");
+                return;
+            }
+            workspace.directory = path_join(path_join(dir, ".bili-tmp"),
+                                            std::to_string(now_ms()) + "_" + std::to_string(job->id));
+            ensure_dir(workspace.directory);
+            std::string vtmp = path_join(workspace.directory, "video.m4s");
+            std::string atmp = path_join(workspace.directory, "audio.m4s");
+            std::string merged_path = path_join(workspace.directory, "merged.mp4");
 
-            job->total = aurl.empty() ? 1 : 2;
             job->bytes_total = 0;
 
+            int64_t last = 0;
             auto progress = [&](int64_t done_bytes, int64_t total_bytes) -> bool {
-                static int64_t last = 0;
                 int64_t now = now_ms();
                 if (now - last >= 200) {
                     last = now;
@@ -400,27 +451,27 @@ void run_job(std::shared_ptr<Job> job) {
             job->push({{"type", "file_start"}, {"index", 0}, {"path", vtmp},
                        {"url", vurl}, {"name", safe + " 视频流"}});
             long st = http.download_file(vurl, vtmp, progress);
+            if (job->cancel) throw Error(-7, "已取消");
             if (st < 200 || st >= 300) throw Error(-2, "视频流下载失败 HTTP " + std::to_string(st));
-            job->done = 1;
 
             if (!aurl.empty()) {
                 job->push({{"type", "file_start"}, {"index", 1}, {"path", atmp},
                            {"url", aurl}, {"name", safe + " 音频流"}});
                 st = http.download_file(aurl, atmp, progress);
+                if (job->cancel) throw Error(-7, "已取消");
                 if (st < 200 || st >= 300) throw Error(-2, "音频流下载失败 HTTP " + std::to_string(st));
-                job->done = 2;
             }
 
             job->push({{"type", "log"}, {"message", "正在用 ffmpeg 合并…"}});
-            bool merged = false;
-            if (aurl.empty()) {
-                std::error_code ec;
-                std::filesystem::rename(std::filesystem::u8path(vtmp), std::filesystem::u8path(out), ec);
-                merged = !ec;
-            } else {
-                merged = merge_av(ffmpeg, vtmp, atmp, out);
-            }
+            bool merged = merge_av(ffmpeg, vtmp, aurl.empty() ? "" : atmp, merged_path, &job->cancel);
+            if (job->cancel) throw Error(-7, "已取消");
             if (!merged) throw Error(-99, "ffmpeg 合并失败（音频/视频流可能不完整）");
+            if (file_exists(out) && file_size(out) == 0) remove_file_quiet(out);
+            std::error_code publish_error;
+            std::filesystem::rename(std::filesystem::u8path(merged_path), std::filesystem::u8path(out), publish_error);
+            if (publish_error) throw Error(-5, "保存视频失败：" + publish_error.message());
+            job->done = 1;
+            job->bytes_done = (int64_t)file_size(out);
             remove_file_quiet(vtmp);
             remove_file_quiet(atmp);
             job->push({{"type", "file_done"}, {"index", 2}, {"path", out},
@@ -470,19 +521,26 @@ void run_job(std::shared_ptr<Job> job) {
             final_state = job->done + job->skipped > 0 ? "partial" : "failed";
         }
         job->push({{"type", "done"},
-                   {"ok", job->done},
-                   {"skipped", job->skipped},
-                   {"failed", job->failed},
-                   {"bytes", job->bytes_done},
+                   {"ok", job->done.load()},
+                   {"skipped", job->skipped.load()},
+                   {"failed", job->failed.load()},
+                   {"bytes", job->bytes_done.load()},
                    {"cancelled", job->cancel.load()}});
         job->finish(final_state);
     } catch (const Error& e) {
+        if (job->spec.value("type", "files") == "video" && e.code != -7) job->failed = 1;
         job->push({{"type", "fatal"}, {"message", e.what()}, {"code", e.code}});
         job->finish(e.code == -7 ? "cancelled" : "failed");
     } catch (const std::exception& e) {
+        if (job->spec.value("type", "files") == "video") job->failed = 1;
         job->push({{"type", "fatal"}, {"message", e.what()}, {"code", -99}});
         job->finish("failed");
     }
+}
+
+json video_environment(const json& args) {
+    std::string path = resolve_ffmpeg(args.value("ffmpeg", ""));
+    return {{"available", !path.empty()}, {"ffmpeg", path}};
 }
 
 }  // namespace bc

@@ -3,6 +3,17 @@
 一个把 B 站上**能公开浏览的素材**搬回自己硬盘的小工具：收藏集卡片原图、直播间表情、已拥有装扮的全套素材、视频。
 C++ 负责所有网络与磁盘 I/O（编译成 `bili_core.dll`），Python + PySide6 负责界面，两边通过稳定的 C ABI（`ctypes`）通信。
 
+## 下载与启动
+
+Windows 用户请到 [GitHub Releases 下载 Windows 压缩包](https://github.com/CHI-sama/bili-asset-box/releases/latest)。
+
+| 步骤 | 操作 |
+| --- | --- |
+| 1 | 在 Release 的 Assets 中下载 Windows ZIP，源码 ZIP 用于开发 |
+| 2 | 将整个 ZIP 解压到可写文件夹，保留 `_internal` 和 exe 的相对位置 |
+| 3 | 双击解压目录中的 `BiliAssetBox.exe` |
+| 4 | 下载图片可直接使用；下载视频前在「设置」指定 ffmpeg.exe |
+
 ![发现页](docs/screenshots/01-browse.png)
 
 > 只做个人备份用途。请遵守 B 站用户协议与著作权规定，不要二次分发、商用或批量搬运。
@@ -23,7 +34,11 @@ C++ 负责所有网络与磁盘 I/O（编译成 `bili_core.dll`），Python + Py
 
 界面细节：深色主题、卡片网格可多选、缩略图异步加载并落盘缓存、任务页实时进度、断点续传、失败重试、自动跳过已下载文件。
 
-下载任务区分「完成」「部分失败」「失败」和「已取消」，进度条统计成功下载与跳过的文件，失败原因保留在说明列。切换发现页的素材类型时，直接筛选当前搜索结果。
+任务历史保存在 `data/tasks.json`。任务页支持单独取消、查看每个文件、打开目录及重试未完成文件；退出后未完成任务可手动继续。已成功的文件不会加入重试列表。
+
+单击素材卡片或按空格勾选，双击或按回车预览；切换分组保留已选素材，「清空选择」清除所有分组的选择。下载按钮显示已选数量。发现页支持加载更多，并分别显示接口总数、已加载数量和筛选数量。
+
+视频会在下载前检查 ffmpeg 并加载此分 P 的实际可用清晰度。文件名包含 BV、cid 和实际清晰度，临时文件按任务隔离，相同目标已存在时跳过。
 
 ## 运行依赖
 
@@ -36,7 +51,7 @@ C++ 负责所有网络与磁盘 I/O（编译成 `bili_core.dll`），Python + Py
 
 ffmpeg 的查找顺序：设置里手动指定的路径 → `PATH` → `%LOCALAPPDATA%\ffmpeg\bin`。exe 里**没有**内置 ffmpeg（否则体积要多 80–100 MB）。
 
-没装 ffmpeg 的影响范围：收藏集、直播间表情、装扮素材、缩略图、反馈**全部正常**；只有「视频」页会直接失败，提示 `未找到 ffmpeg，请在设置里指定路径`。
+收藏集、直播间表情、装扮素材可直接下载；视频页会先检查 ffmpeg，未就绪时提示进入设置。
 
 ---
 
@@ -90,7 +105,7 @@ int   bc_dpapi_protect(const char* plain, char** out);
 int   bc_dpapi_unprotect(const char* cipher, char** out);
 ```
 
-`op` 一览：`nav`、`buvid`、`wbi_refresh`、`login_qr_generate`、`login_qr_poll`、`login_cookie_set`、`logout`、`garb_search`、`collection_subjects`、`collection_detail`、`suit_detail`、`my_assets`、`live_emoticons`、`emote_panel`、`emote_package`、`video_info`、`video_playurl`、`open_url`、`system_proxy`、`rate_get`、`rate_configure`、`feedback_bundle`。
+`op` 一览：`nav`、`buvid`、`wbi_refresh`、`login_qr_generate`、`login_qr_poll`、`login_cookie_set`、`logout`、`garb_search`、`collection_subjects`、`collection_detail`、`suit_detail`、`my_assets`、`live_emoticons`、`emote_panel`、`emote_package`、`video_info`、`video_playurl`、`video_environment`、`open_url`、`system_proxy`、`rate_get`、`rate_configure`、`feedback_bundle`。
 
 ---
 
@@ -109,19 +124,18 @@ bili-asset-box/
 ├─ dist/             打包好的 exe（dist\BiliAssetBox\BiliAssetBox.exe）
 ├─ run.py            启动脚本
 ├─ start.bat         双击启动（优先 exe，其次源码）
-└─ B站素材盒子.lnk    桌面快捷方式（图标取自 exe）
+└─ VERSION           应用版本号
 ```
 
 ---
 
 ## 运行
 
-**普通用户**：双击 `B站素材盒子.lnk`（或 `dist\BiliAssetBox\BiliAssetBox.exe`）。
-整个 `dist\BiliAssetBox` 文件夹可以拷给别人，第一次运行会在 exe 旁边自动建
+**普通用户**：从本页顶部的 Releases 入口下载并完整解压，双击 `BiliAssetBox.exe`。
+构建后的整个 `dist\BiliAssetBox` 文件夹可以拷给别人，第一次运行会在 exe 旁边自动建
 `data/`、`downloads/`、`logs/`。
 
-**开发者**（源码方式）需要 **64 位 Python 3.10+**（仓库自带的 `.venv` 是 3.13），
-且已经编译好 `build/bin/bili_core.dll`：
+**开发者**（源码方式）需要 **64 位 Python 3.10+**。先按「从零构建」生成虚拟环境和 `build/bin/bili_core.dll`，再运行：
 
 ```bat
 start.bat
@@ -143,9 +157,11 @@ PyInstaller onedir 打包，产物 `dist\BiliAssetBox\BiliAssetBox.exe`（约 11
 
 ## 从零构建
 
-依赖下载走的是 `scripts/` 里的脚本（这个环境里 pip 不可用，所以用 `install_wheels.py` 直接解 wheel 到 `.venv`）：
+依赖下载走 `scripts/` 里的脚本，`install_wheels.py` 会将依赖解压到虚拟环境。仓库不包含 `.venv`，先创建它：
 
 ```bat
+py -3 -m venv .venv
+
 :: 1) 工具链 + 第三方源码（WinLibs GCC、curl、mbedTLS、json.hpp、CA）
 .venv\Scripts\python.exe scripts\fetch_deps.py
 
@@ -160,6 +176,8 @@ PyInstaller onedir 打包，产物 `dist\BiliAssetBox\BiliAssetBox.exe`（约 11
 ```
 
 依赖下载、源码运行和 exe 打包统一使用 `third_party/cacert.pem`。
+
+应用版本统一读取根目录 `VERSION`，用于界面、反馈信息和 Windows exe 版本属性。
 
 ---
 

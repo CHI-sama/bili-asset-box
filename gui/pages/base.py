@@ -9,7 +9,8 @@ import re
 
 from pathlib import Path
 
-from PySide6.QtWidgets import QVBoxLayout, QWidget
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QHBoxLayout, QVBoxLayout, QWidget, QPushButton
 
 # Windows 文件名禁用字符 + 保留名
 _ILLEGAL = re.compile(r'[\\/:*?"<>|\r\n\t]')
@@ -73,6 +74,40 @@ class Page(QWidget):
     def notify(self, text: str, kind: str = "info") -> None:
         self.win.notify(text, kind)
 
+    def setup_selection(self, grid, button, layout) -> None:
+        actions = QHBoxLayout()
+        for index in reversed(range(layout.count())):
+            control = layout.itemAt(index).widget()
+            if isinstance(control, QPushButton) and control.text().startswith(("全选", "下载", "全部下载")):
+                layout.removeWidget(control)
+                actions.insertWidget(0, control)
+                if control is not button:
+                    control.setObjectName("Ghost")
+        parent_layout = layout.parent()
+        for index in range(parent_layout.count()):
+            if parent_layout.itemAt(index).layout() is layout:
+                parent_layout.insertLayout(index + 1, actions)
+                break
+        def update(count):
+            button.setText(f"下载已选（{count}）")
+            button.setEnabled(count > 0)
+        grid.selection_changed.connect(update)
+        update(0)
+        clear = QPushButton("清空选择")
+        clear.setObjectName("Ghost")
+        clear.clicked.connect(lambda: grid.select_all(False))
+        actions.addWidget(clear)
+        actions.addStretch(1)
+        grid.item_activated.connect(lambda data: self.preview(data, grid))
+
+    def preview(self, data: dict, grid=None) -> None:
+        from ..widgets.preview import PreviewDialog
+
+        dialog = PreviewDialog(data, self, on_toggle=(lambda: grid.toggle_data(data)) if grid else None,
+                               selected=grid.is_checked(data) if grid else False)
+        dialog.setAttribute(Qt.WA_DeleteOnClose)
+        dialog.show()
+
     #启动下载
     def start_files(self, files: list[dict], title: str, out_dir: Path | None = None) -> int | None:
         """把 {url,name} 列表变成内核下载任务。
@@ -104,7 +139,11 @@ class Page(QWidget):
             "concurrency": int(self.settings.get("concurrency", 6)),
             "title": title,
         }
-        jid = self.tracker.start(spec, meta={"title": title})
+        try:
+            jid = self.tracker.start(spec, meta={"title": title})
+        except Exception as error:
+            self.notify(f"无法开始下载：{error}", "error")
+            return None
         self.notify(f"已开始下载：{title}（{len(items)} 个文件）", "ok")
         self.win.downloads_page.attach(jid, title, len(items))
         return jid

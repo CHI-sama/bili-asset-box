@@ -40,17 +40,30 @@ def main() -> int:
             if d.exists():
                 shutil.rmtree(d)
 
+    version = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
+    version_numbers = tuple(int(part) for part in version.split("."))
+    version_numbers = (version_numbers + (0, 0, 0, 0))[:4]
+    WORK.mkdir(parents=True, exist_ok=True)
+    version_file = WORK / "version.txt"
+    version_file.write_text(
+        f"VSVersionInfo(ffi=FixedFileInfo(filevers={version_numbers!r}, prodvers={version_numbers!r}, mask=0x3f, flags=0, OS=0x40004, fileType=1, subtype=0, date=(0, 0)), "
+        f"kids=[StringFileInfo([StringTable('080404B0', [StringStruct('FileVersion', '{version}'), StringStruct('ProductVersion', '{version}'), StringStruct('ProductName', 'BiliAssetBox')])]), VarFileInfo([VarStruct('Translation', [2052, 1200])])])",
+        encoding="utf-8",
+    )
+
     cmd = [
         str(python), "-m", "PyInstaller",
         "--noconfirm", "--clean",
         "--windowed",                      # 不带控制台窗口
         "--name", "BiliAssetBox",
+        "--version-file", str(version_file),
         "--icon", str(ROOT / "assets" / "icon.ico"),
         "--distpath", str(DIST),
         "--workpath", str(WORK),
         "--specpath", str(WORK),
         "--paths", str(ROOT),
         "--add-data", f"{ROOT / 'assets'};assets",
+        "--add-data", f"{ROOT / 'VERSION'};.",
         "--add-data", f"{dll};build/bin",
         "--add-data", f"{ROOT / 'third_party' / 'cacert.pem'};third_party",
         str(ROOT / "run.py"),

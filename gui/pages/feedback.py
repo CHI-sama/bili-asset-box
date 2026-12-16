@@ -12,6 +12,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QCheckBox, QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit
 
 from ..core_bridge import save_settings
+from ..version import APP_VERSION
 from ..widgets.common import api_async, card, primary_button
 from .base import Page
 
@@ -110,7 +111,7 @@ class FeedbackPage(Page):
             "output_dir": str(self.download_dir().parent / "logs" / "feedback"),
             "note": note,
             "contact": contact,
-            "app_version": getattr(self.win, "app_version", "0.1.0"),
+            "app_version": APP_VERSION,
             "core_version": self.core.version(),
             "python_version": _pyver(),
             "gui_log": str(self.win.log_file) if self.with_log.isChecked() else "",
@@ -147,7 +148,7 @@ class FeedbackPage(Page):
         body = note
         if self.last_zip:
             body += f"\n\n诊断包：{os.path.basename(self.last_zip)}（请把 zip 拖到 issue 里）"
-        body += f"\n\n---\n版本：{self.core.version()} / Python {_pyver()}"
+        body += f"\n\n---\n应用 {APP_VERSION} / 内核 {self.core.version()} / Python {_pyver()}"
         url = issue_url(self.settings, note.splitlines()[0][:80], body)
         try:
             self.core.call("open_url", {"url": url})

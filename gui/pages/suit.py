@@ -39,6 +39,7 @@ class SuitPage(Page):
         bar = QHBoxLayout()
         self.info = QLabel(f"item_id={item_id}，正在加载…")
         self.info.setObjectName("PageDesc")
+        self.info.setWordWrap(True)
         bar.addWidget(self.info, 1)
         self.filter = QComboBox()
         self.filter.setMinimumWidth(150)
@@ -56,6 +57,7 @@ class SuitPage(Page):
         self.body.addLayout(bar)
 
         self.grid = AssetGrid(self.thumbs)
+        self.setup_selection(self.grid, self.dl_sel, bar)
         self.body.addWidget(self.grid, 1)
 
         self.load()
@@ -69,6 +71,7 @@ class SuitPage(Page):
     def _on_detail(self, res: dict) -> None:
         self.files = res.get("files", [])
         name = res.get("name") or f"装扮 {self.item_id}"
+        self.title = name
         self.win.set_page_title(self, name)
         self.info.setText(f"{name} · 共 {len(self.files)} 个素材")
         self.filter.blockSignals(True)
@@ -80,8 +83,8 @@ class SuitPage(Page):
             self.filter.addItem(f"{label}（{cnt}）", part)
         self.filter.blockSignals(False)
         self._apply_filter()
-        self.dl_sel.setEnabled(bool(self.files))
         self.dl_all.setEnabled(bool(self.files))
+        self.dl_all.setText(f"全部下载（{len(self.files)}）")
 
     def _on_error(self, code: int, msg: str) -> None:
         self.info.setText(f"加载失败：{msg}")
@@ -91,7 +94,7 @@ class SuitPage(Page):
     def _apply_filter(self) -> None:
         part = self.filter.currentData()
         self.shown = [f for f in self.files if not part or f.get("part") == part]
-        self.grid.clear_cards()
+        self.grid.clear_cards(preserve_selection=True)
         seen: Counter = Counter()
         for f in self.shown:
             key = f.get("part", "")
@@ -103,6 +106,7 @@ class SuitPage(Page):
             ext = ext_of(f.get("url", "")).lstrip(".").upper()
             data = dict(f)
             self.grid.add_card(data, title, ext, f.get("url", ""))
+        self.sel_all.setText(f"全选当前（{len(self.shown)}）")
 
     #下载
     def _to_files(self, rows: list[dict]) -> list[dict]:
@@ -113,20 +117,21 @@ class SuitPage(Page):
                 continue
             part = f.get("part") or "other"
             name = safe_name(f.get("name") or part)
+            extension = ext_of(url)
+            if not name.lower().endswith(extension):
+                name += extension
             out.append(
                 {
                     "url": url,
-                    "name": f"suit_{self.item_id}/{part}_{name}{ext_of(url)}",
+                    "name": f"suit_{self.item_id}/{part}_{name}",
                 }
             )
         return out
 
     def _download_checked(self) -> None:
-        rows = self.grid.checked_items() or self.shown
+        rows = self.grid.checked_items()
         if not rows:
             return
-        if not self.grid.checked_items():
-            self.notify("没有勾选，默认下载当前分组全部", "info")
         self.start_files(self._to_files(rows), f"装扮 {self.item_id}（{len(rows)} 个素材）")
 
     def _download_all(self) -> None:

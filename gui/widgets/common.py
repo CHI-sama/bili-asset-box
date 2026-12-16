@@ -77,6 +77,14 @@ def api_async(core: Core, op: str, args: dict | None, on_ok, on_err=None) -> Non
     QThreadPool.globalInstance().start(task)
 
 
+def run_async(function, on_ok, on_err=None) -> None:
+    class CallableCore:
+        def call(self, op, args):
+            return function()
+
+    api_async(CallableCore(), "local", {}, on_ok, on_err)
+
+
 #UI 小件
 def page_header(title: str, desc: str = "") -> QWidget:
     """页面顶部的大标题 + 说明文字。"""
