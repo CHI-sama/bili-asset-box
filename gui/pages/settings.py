@@ -9,9 +9,10 @@ from __future__ import annotations
 import os
 import subprocess
 
-from PySide6.QtWidgets import QFileDialog, QFormLayout, QHBoxLayout, QLabel, QLineEdit, QSpinBox, QVBoxLayout
+from PySide6.QtWidgets import QComboBox, QFileDialog, QFormLayout, QHBoxLayout, QLabel, QLineEdit, QSpinBox, QVBoxLayout
 
 from ..core_bridge import save_settings
+from ..theme import normalize_theme
 from ..widgets.common import card, primary_button
 from .base import Page
 
@@ -54,6 +55,12 @@ class SettingsPage(Page):
 
         #反馈仓库：决定「反馈」页的 GitHub 按钮跳到哪
         form3 = QFormLayout()
+        self.theme_combo = QComboBox()
+        self.theme_combo.addItem("深色界面", "dark")
+        self.theme_combo.addItem("浅色界面", "light")
+        self.theme_combo.setMaximumWidth(180)
+        self.sync_theme(self.settings.get("theme", "dark"))
+        form3.addRow("界面主题", self.theme_combo)
         self.repo_edit = QLineEdit(str(self.settings.get("feedback_repo", "")))
         self.repo_edit.setPlaceholderText("https://github.com/CHI-sama/bili-asset-box（留空用默认）")
         form3.addRow("反馈仓库", self.repo_edit)
@@ -111,6 +118,15 @@ class SettingsPage(Page):
         self.body.addWidget(frame2)
         self.body.addStretch(1)
 
+    def sync_theme(self, theme: str) -> None:
+        mode = normalize_theme(theme)
+        self.theme_combo.blockSignals(True)
+        for index in range(self.theme_combo.count()):
+            if self.theme_combo.itemData(index) == mode:
+                self.theme_combo.setCurrentIndex(index)
+                break
+        self.theme_combo.blockSignals(False)
+
     #工具
     @staticmethod
     def _wrap(layout: QHBoxLayout) -> "QLabel|QVBoxLayout":
@@ -147,6 +163,7 @@ class SettingsPage(Page):
                 "download_dir": self.dir_edit.text().strip(),
                 "ffmpeg": self.ffmpeg_edit.text().strip(),
                 "feedback_repo": self.repo_edit.text().strip(),
+                "theme": normalize_theme(self.theme_combo.currentData()),
                 "concurrency": int(self.conc.value()),
                 "api_interval_ms": int(self.api_ms.value()),
                 "file_interval_ms": int(self.file_ms.value()),
@@ -155,6 +172,7 @@ class SettingsPage(Page):
         )
         save_settings(new)
         self.settings.update(new)
+        self.win.apply_theme(new["theme"], persist=False)
         try:
             self.core.call(
                 "rate_configure",

@@ -11,6 +11,7 @@ from pathlib import Path
 
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
+    QApplication,
     QFrame,
     QHBoxLayout,
     QLabel,
@@ -31,7 +32,9 @@ from .pages.settings import SettingsPage
 from .pages.suit import SuitPage
 from .pages.video import VideoPage
 from .paths import APP_DIR
+from .theme import apply_window_titlebar_theme, current_theme, palette, qss, set_current_theme
 from .widgets.common import InfoBar
+from .widgets.grid import AssetGrid
 from .widgets.thumbs import ThumbPool
 
 NAV = [
@@ -102,6 +105,11 @@ class MainWindow(QWidget):
             self.nav_buttons.append(btn)
 
         sl.addStretch(1)
+        self.theme_btn = QPushButton("切换浅色界面")
+        self.theme_btn.setObjectName("NavButton")
+        self.theme_btn.setCursor(Qt.PointingHandCursor)
+        self.theme_btn.clicked.connect(self.toggle_theme)
+        sl.addWidget(self.theme_btn)
         self.session_label = QLabel("未登录")
         self.session_label.setObjectName("Faint")
         self.session_label.setWordWrap(True)
@@ -168,6 +176,7 @@ class MainWindow(QWidget):
 
         self.detail_pages: list[QWidget] = []
         self.go_level1(0)
+        self.apply_theme(self.settings.get("theme", "dark"), persist=False)
 
         #启动后异步刷新登录态，别卡住界面
         QTimer.singleShot(300, self.reload_session)
@@ -243,6 +252,42 @@ class MainWindow(QWidget):
     def notify(self, text: str, kind: str = "info") -> None:
         self.info_bar.show_message(text, kind)
 
+    def apply_theme(self, theme: str, persist: bool = False) -> None:
+        mode = set_current_theme(theme)
+        self.settings["theme"] = mode
+        if persist:
+            from .core_bridge import save_settings
+
+            try:
+                save_settings(self.settings)
+            except OSError as error:
+                self.notify(f"主题保存失败：{error}", "error")
+        app = QApplication.instance()
+        if app is not None:
+            app.setStyleSheet(qss(mode))
+        apply_window_titlebar_theme(self, mode)
+        if mode == "dark":
+            self.theme_btn.setText("切换浅色界面")
+            self.theme_btn.setToolTip("当前为深色界面，点击切换为浅色界面")
+        else:
+            self.theme_btn.setText("切换深色界面")
+            self.theme_btn.setToolTip("当前为浅色界面，点击切换为深色界面")
+        self._refresh_session_style()
+        self.info_bar.refresh_theme()
+        self.login_page.refresh_status()
+        self.settings_page.sync_theme(mode)
+        for grid in self.findChildren(AssetGrid):
+            grid.refresh_theme()
+
+    def toggle_theme(self) -> None:
+        next_mode = "light" if current_theme() == "dark" else "dark"
+        self.apply_theme(next_mode, persist=True)
+
+    def _refresh_session_style(self) -> None:
+        c = palette()
+        color = c["green"] if self.session_info.get("logged_in") else c["yellow"]
+        self.session_label.setStyleSheet(f"color:{color};")
+
     def reload_session(self) -> None:
         """刷新登录态（扫码成功、退出登录、启动时都会调）。"""
         try:
@@ -253,10 +298,9 @@ class MainWindow(QWidget):
         self.session_info = nav
         if nav.get("logged_in"):
             self.session_label.setText(f"已登录：{nav.get('uname') or nav.get('mid')}\nUID {nav.get('mid')}")
-            self.session_label.setStyleSheet("color:#3DDC97;")
         else:
             self.session_label.setText("未登录（公开内容仍可浏览下载）")
-            self.session_label.setStyleSheet("color:#FFC757;")
+        self._refresh_session_style()
         #登录页自己也刷新一下状态卡
         if hasattr(self.login_page, "refresh_status"):
             self.login_page.refresh_status()

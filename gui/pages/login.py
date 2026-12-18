@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..theme import palette
 from ..widgets.common import api_async, card, primary_button
 from .base import Page
 
@@ -54,7 +55,7 @@ class LoginPage(Page):
         self.qr_label = QLabel("点击下方按钮生成二维码")
         self.qr_label.setAlignment(Qt.AlignCenter)
         self.qr_label.setMinimumSize(230, 230)
-        self.qr_label.setStyleSheet("background: #FFFFFF; border-radius: 10px; color: #666;")
+        self.qr_label.setStyleSheet("background: #FFFFFF; border: 1px solid #DCE2EC; border-radius: 10px; color: #5A6577;")
         ql.addWidget(self.qr_label, 0, Qt.AlignHCenter)
         btn_row = QHBoxLayout()
         self.qr_btn = primary_button("生成二维码")
@@ -93,16 +94,17 @@ class LoginPage(Page):
     #状态
     def refresh_status(self) -> None:
         info = self.win.session_info or {}
+        c = palette()
         if info.get("logged_in"):
             name = info.get("uname") or f"UID {info.get('mid')}"
             self.avatar.setText(name)
             self.state_label.setText("已登录")
-            self.state_label.setStyleSheet("color: #3DDC97;")
+            self.state_label.setStyleSheet(f"color: {c['green']};")
             self.logout_btn.setEnabled(True)
         else:
             self.avatar.setText("未登录")
             self.state_label.setText("仅能浏览公开内容")
-            self.state_label.setStyleSheet("color: #9AA3B2;")
+            self.state_label.setStyleSheet(f"color: {c['text_dim']};")
             self.logout_btn.setEnabled(False)
 
     #扫码

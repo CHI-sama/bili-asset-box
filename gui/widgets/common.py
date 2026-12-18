@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..core_bridge import Core, CoreError
+from ..theme import palette
 
 
 class _Signals(QObject):
@@ -126,10 +127,21 @@ class InfoBar(QFrame):
         lay.addWidget(self.label, 1)
         self.hide()
         self._timer = None
+        self._last_kind = "info"
+
+    def refresh_theme(self) -> None:
+        c = palette()
+        color = {
+            "info": c["text_dim"],
+            "ok": c["green"],
+            "warn": c["yellow"],
+            "error": c["red"],
+        }.get(self._last_kind, c["text_dim"])
+        self.label.setStyleSheet(f"color: {color};")
 
     def show_message(self, text: str, kind: str = "info", timeout_ms: int = 5000) -> None:
-        color = {"info": "#9AA3B2", "ok": "#3DDC97", "warn": "#FFC757", "error": "#FF6B6B"}.get(kind, "#9AA3B2")
-        self.label.setStyleSheet(f"color: {color};")
+        self._last_kind = kind
+        self.refresh_theme()
         self.label.setText(text)
         self.show()
         from PySide6.QtCore import QTimer
