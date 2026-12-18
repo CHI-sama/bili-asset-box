@@ -26,6 +26,15 @@ from .paths import APP_DIR, BUNDLE_DIR, DLL_PATH, SETTINGS_PATH
 ROOT = APP_DIR
 
 
+def _find_ca_bundle() -> Path | None:
+    """找内置 CA 证书；兼容 fetch_deps 下载的 cacert.pem 和旧的 ca-bundle.crt。"""
+    for name in ("ca-bundle.crt", "cacert.pem"):
+        path = BUNDLE_DIR / "third_party" / name
+        if path.is_file():
+            return path
+    return None
+
+
 class CoreError(Exception):
     """内核返回的非 0 错误码。code 与 bili_core.h 里的约定一致。"""
 
@@ -117,10 +126,11 @@ class Core:
     #生命周期
     def init(self, config: dict | None = None) -> dict:
         """初始化内核：设置数据目录、CA、代理等。重复调用是幂等的。"""
+        ca_bundle = _find_ca_bundle()
         cfg = {
             "data_dir": str(ROOT / "data"),
             "cache_dir": str(ROOT / ".cache"),
-            "ca_bundle": str(BUNDLE_DIR / "third_party" / "ca-bundle.crt"),
+            "ca_bundle": str(ca_bundle) if ca_bundle else "",
             "log_file": str(ROOT / "data" / "logs" / "core.log"),
         }
         if config:

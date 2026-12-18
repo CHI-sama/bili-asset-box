@@ -11,9 +11,9 @@ from PySide6.QtWidgets import QListWidget, QListWidgetItem
 
 from .thumbs import IMAGE_EXT, ThumbPool, ext_of_url, placeholder_image
 
-THUMB = 150
-#卡片：上方 150px 缩略图 + 下方两行文字
-CARD_W = THUMB + 34
+THUMB = 136
+#卡片：上方 136px 缩略图 + 下方两行文字（留足勾选框宽度，避免与图标重叠）
+CARD_W = THUMB + 64
 CARD_H = THUMB + 92
 
 
@@ -44,6 +44,7 @@ class AssetGrid(QListWidget):
         self.itemDoubleClicked.connect(self._on_double)
         self.itemChanged.connect(self._on_check)
         self.thumbs.image_ready.connect(self._on_image)
+        self.thumbs.image_failed.connect(self._on_image_failed)
         self._items_by_url: dict[str, list[QListWidgetItem]] = {}
 
     #添加
@@ -73,6 +74,14 @@ class AssetGrid(QListWidget):
     def _on_image(self, url: str, image) -> None:
         for item in self._items_by_url.pop(url, []):
             item.setIcon(QIcon(QPixmap.fromImage(image)))
+
+    def _on_image_failed(self, url: str, reason: str) -> None:
+        icon = QIcon(QPixmap.fromImage(placeholder_image("加载失败", THUMB)))
+        for item in self._items_by_url.pop(url, []):
+            item.setIcon(icon)
+            tip = item.toolTip()
+            extra = f"缩略图加载失败：{reason}"
+            item.setToolTip(f"{tip}\n{extra}" if tip else extra)
 
     def _on_double(self, item: QListWidgetItem) -> None:
         data = item.data(Qt.UserRole) or {}

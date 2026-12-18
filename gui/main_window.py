@@ -61,6 +61,7 @@ class MainWindow(QWidget):
 
         self.tracker = JobTracker(core, self)
         self.thumbs = ThumbPool(self)
+        self.thumbs.set_proxy(settings.get("proxy", ""))
         self.session_info: dict = {}
 
         self.setWindowTitle("B站素材盒子 · BiliAssetBox")
@@ -186,10 +187,15 @@ class MainWindow(QWidget):
         self.back_btn.hide()
         self.title_label.setText(page.title)
         self.subtitle.setText(page.desc)
-        #首次进入时按需加载数据
-        if page is self.assets_page and not getattr(page, "_loaded", False):
-            page._loaded = True
-            page.load()
+        #首次进入时按需加载数据；已加载则刷新本地下载状态
+        if page is self.assets_page:
+            if not getattr(page, "_loaded", False):
+                page._loaded = True
+                page.load()
+            else:
+                page.refresh_emote_download_state()
+        elif page is self.live_page and self.live_page.packages:
+            self.live_page.refresh_download_state()
 
     def go_back(self) -> None:
         if not self.detail_pages:

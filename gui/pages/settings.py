@@ -155,6 +155,8 @@ class SettingsPage(Page):
         )
         save_settings(new)
         self.settings.update(new)
+        self.win.assets_page.refresh_emote_download_state()
+        self.win.live_page.refresh_download_state()
         try:
             self.core.call(
                 "rate_configure",
