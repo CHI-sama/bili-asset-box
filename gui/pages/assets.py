@@ -6,6 +6,10 @@
 """
 from __future__ import annotations
 
+import os
+from pathlib import Path
+
+from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import (
     QComboBox,
     QHBoxLayout,
@@ -99,7 +103,11 @@ class AssetsPage(Page):
         self._emote_total_emotes = 0
         self._emote_stats = (0, 0, 0)
         self._shown_emotes: list[dict] = []
-        self.tracker.job_finished.connect(lambda _rec: self.refresh_emote_download_state())
+        self._emote_search_timer = QTimer(self)
+        self._emote_search_timer.setSingleShot(True)
+        self._emote_search_timer.setInterval(220)
+        self._emote_search_timer.timeout.connect(self._rebuild_emote_combo)
+        self.tracker.job_finished.connect(self._on_job_finished)
 
     #加载
     def load(self) -> None:
@@ -137,6 +145,7 @@ class AssetsPage(Page):
 
     #表情包
     def _on_emote_ok(self, res: dict) -> None:
+        self._emote_search_timer.stop()
         self.emote_grid.clear_cards()
         self.emote_filter.blockSignals(True)
         self.emote_filter.clear()
@@ -154,10 +163,16 @@ class AssetsPage(Page):
             self.notify(f"表情包加载失败：{msg}", "error")
 
     def _on_emote_search_changed(self) -> None:
-        self._rebuild_emote_combo()
+        self._emote_search_timer.start()
 
     def _on_emote_state_changed(self) -> None:
+        self._emote_search_timer.stop()
         self._rebuild_emote_combo()
+
+    def _on_job_finished(self, _rec: dict) -> None:
+        #不在当前页时不扫目录，回到页面时由主窗口统一刷新
+        if self.emote_packages and self.isVisible():
+            self._rebuild_emote_combo()
 
     def refresh_emote_download_state(self) -> None:
         if not self.emote_packages:
@@ -172,10 +187,36 @@ class AssetsPage(Page):
     def _emote_preview_url(e: dict) -> str:
         return e.get("webp_url") or e.get("gif_url") or e.get("url") or ""
 
-    def _emote_is_downloaded(self, e: dict, pkg_name: str) -> bool:
+    def _build_downloaded_set(self) -> set[str]:
+        """一次遍历表情包目录，避免为每个表情单独 stat 整个路径。"""
+        found: set[str] = set()
+        base = self.download_dir() / "表情包"
+        if not base.is_dir():
+            return found
+        for dirpath, _dirnames, filenames in os.walk(base):
+            for filename in filenames:
+                path = Path(dirpath) / filename
+                try:
+                    if path.stat().st_size > 0:
+                        found.add(os.path.normcase(str(path)))
+                except OSError:
+                    pass
+        return found
+
+    def _emote_is_downloaded(
+        self, e: dict, pkg_name: str, downloaded: set[str] | None = None
+    ) -> bool:
         d = dict(e)
         d["_pkg"] = pkg_name
-        return self.is_downloaded(self._emote_files([d]))
+        files = self._emote_files([d])
+        if not files:
+            return False
+        if downloaded is None:
+            return self.is_downloaded(files)
+        entries = self.resolve_file_entries(files)
+        if not entries:
+            return False
+        return all(os.path.normcase(entry["path"]) in downloaded for entry in entries)
 
     def _rebuild_emote_combo(self, preserve_pkg_id: int | None = None) -> None:
         packages = self.emote_packages
@@ -192,6 +233,7 @@ class AssetsPage(Page):
 
         kw = self.emote_search.text().strip().casefold()
         state_mode = self.emote_state_filter.currentData() or "all"
+        downloaded = self._build_downloaded_set()
         rows: list[tuple[int, str, int, int, int, int]] = []
         all_total = 0
         all_dl = 0
@@ -200,15 +242,16 @@ class AssetsPage(Page):
             pkg_name = safe_name(p.get("name") or f"pkg_{p.get('pkg_id')}")
             valid_emotes = [e for e in p.get("emoticons", []) if self._emote_preview_url(e)]
             n = len(valid_emotes)
-            dl_count = sum(1 for e in valid_emotes if self._emote_is_downloaded(e, pkg_name))
+            states = [(e, self._emote_is_downloaded(e, pkg_name, downloaded)) for e in valid_emotes]
+            dl_count = sum(1 for _e, ok in states if ok)
             undl_count = n - dl_count
             all_total += n
             all_dl += dl_count
 
             if state_mode == "undownloaded":
-                pool = [e for e in valid_emotes if not self._emote_is_downloaded(e, pkg_name)]
+                pool = [e for e, ok in states if not ok]
             elif state_mode == "downloaded":
-                pool = [e for e in valid_emotes if self._emote_is_downloaded(e, pkg_name)]
+                pool = [e for e, ok in states if ok]
             else:
                 pool = valid_emotes
             if state_mode != "all" and not pool:
@@ -286,7 +329,12 @@ class AssetsPage(Page):
         if row is None or row == -1 or not (0 <= row < len(self.emote_packages)):
             self.emote_sel_all.setText("全选（0）")
             self.emote_dl_all.setEnabled(False)
-            self.emote_dl_all.setText("下载当前未下载（0）" if state_mode == "undownloaded" else "下载当前分组（0）")
+            if state_mode == "undownloaded":
+                self.emote_dl_all.setText("下载当前未下载（0）")
+            elif state_mode == "downloaded":
+                self.emote_dl_all.setText("当前均已下载（0）")
+            else:
+                self.emote_dl_all.setText("下载当前分组（0）")
             if self.emote_packages:
                 self.emote_hint.setText(
                     f"共 {self._emote_total_packages} 个表情包、{all_total} 个表情（未下载 {all_undl}，已下载 {all_dl}）；"
@@ -297,6 +345,7 @@ class AssetsPage(Page):
         p = self.emote_packages[row]
         pkg_name = safe_name(p.get("name") or f"pkg_{p.get('pkg_id')}")
         kw = self.emote_search.text().strip().casefold()
+        downloaded = self._build_downloaded_set()
         first_match = None
         pkg_total = 0
         pkg_dl = 0
@@ -308,7 +357,7 @@ class AssetsPage(Page):
             data = dict(e)
             data["_pkg"] = pkg_name
             data["_pkg_id"] = p.get("pkg_id")
-            is_dl = self._emote_is_downloaded(data, pkg_name)
+            is_dl = self._emote_is_downloaded(data, pkg_name, downloaded)
             if is_dl:
                 pkg_dl += 1
             if state_mode == "undownloaded" and is_dl:
@@ -327,9 +376,11 @@ class AssetsPage(Page):
             self.emote_grid.scrollToItem(first_match)
         shown_count = len(self._shown_emotes)
         self.emote_sel_all.setText(f"全选（{shown_count}）")
-        self.emote_dl_all.setEnabled(shown_count > 0)
+        self.emote_dl_all.setEnabled(shown_count > 0 and state_mode != "downloaded")
         if state_mode == "undownloaded":
             self.emote_dl_all.setText(f"下载当前未下载（{shown_count}）")
+        elif state_mode == "downloaded":
+            self.emote_dl_all.setText(f"当前均已下载（{shown_count}）")
         else:
             self.emote_dl_all.setText(f"下载当前分组（{shown_count}）")
         pkg_undl = pkg_total - pkg_dl
@@ -362,9 +413,17 @@ class AssetsPage(Page):
         return out
 
     def _download_emotes_checked(self) -> None:
-        rows = self.emote_grid.checked_items()
-        if not rows:
+        checked = self.emote_grid.checked_items()
+        if not checked:
             self.notify("先勾选要下载的表情", "warn")
+            return
+        downloaded = self._build_downloaded_set()
+        rows = [
+            r for r in checked
+            if not self._emote_is_downloaded(r, r.get("_pkg") or "表情包", downloaded)
+        ]
+        if not rows:
+            self.notify("选中的表情都已下载，无需重复下载", "info")
             return
         files = self._emote_files(rows)
         if not files:
@@ -382,10 +441,18 @@ class AssetsPage(Page):
         if not self._shown_emotes:
             self.notify("当前筛选下没有可下载的表情", "warn")
             return
-        files = self._emote_files(self._shown_emotes)
+        downloaded = self._build_downloaded_set()
+        rows = [
+            r for r in self._shown_emotes
+            if not self._emote_is_downloaded(r, r.get("_pkg") or "表情包", downloaded)
+        ]
+        if not rows:
+            self.notify("当前分组没有需要下载的表情（都下载过了）", "info")
+            return
+        files = self._emote_files(rows)
         if not files:
             self.notify("这个分组没有可下载的表情", "warn")
             return
         state_mode = self.emote_state_filter.currentData() or "all"
         tag = "未下载 " if state_mode == "undownloaded" else ""
-        self.start_files(files, f"表情包 {p.get('name') or pkg_name}（{tag}{len(self._shown_emotes)} 个表情）")
+        self.start_files(files, f"表情包 {p.get('name') or pkg_name}（{tag}{len(rows)} 个表情）")

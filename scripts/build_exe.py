@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import json
 import os
 import shutil
 import subprocess
@@ -37,6 +38,95 @@ def _sha256(path: Path) -> str:
     return h.hexdigest()
 
 
+def _python_info(python: Path) -> dict:
+    code = (
+        "import json, sys, _ssl;"
+        "print(json.dumps({'base_prefix': sys.base_prefix, 'prefix': sys.prefix, 'ssl_module': _ssl.__file__}))"
+    )
+    out = subprocess.check_output([str(python), "-c", code], text=True, encoding="utf-8")
+    return json.loads(out.strip())
+
+
+def _ssl_imports(python: Path, ssl_pyd: Path) -> list[str]:
+    """读 _ssl.pyd 的导入表，返回它真正依赖的 OpenSSL DLL 名。"""
+    code = (
+        "import json, sys\n"
+        "try:\n"
+        "    import pefile\n"
+        "    pe = pefile.PE(sys.argv[1], fast_load=True)\n"
+        "    pe.parse_data_directories(directories=[pefile.DIRECTORY_ENTRY['IMAGE_DIRECTORY_ENTRY_IMPORT']])\n"
+        "    names = [e.dll.decode('ascii', 'ignore') if isinstance(e.dll, bytes) else str(e.dll) "
+        "for e in getattr(pe, 'DIRECTORY_ENTRY_IMPORT', [])]\n"
+        "    print(json.dumps(names))\n"
+        "except Exception:\n"
+        "    print('[]')\n"
+    )
+    out = subprocess.check_output([str(python), "-c", code, str(ssl_pyd)], text=True, encoding="utf-8")
+    return json.loads(out.strip() or "[]")
+
+
+def _find_file_ci(directory: Path, name: str) -> Path | None:
+    target = name.lower()
+    try:
+        for entry in directory.iterdir():
+            if entry.is_file() and entry.name.lower() == target:
+                return entry
+    except OSError:
+        return None
+    return None
+
+
+def _find_ssl_dlls(python: Path) -> list[Path]:
+    """找出目标 Python 的 _ssl.pyd 对应的 OpenSSL DLL，避免硬编码 -x64 命名。"""
+    info = _python_info(python)
+    ssl_pyd = Path(info["ssl_module"])
+    search_dirs: list[Path] = []
+    for raw in (
+        Path(info["base_prefix"]) / "DLLs",
+        Path(info["base_prefix"]),
+        Path(info["prefix"]) / "DLLs",
+        Path(info["prefix"]),
+    ):
+        if raw.is_dir() and raw not in search_dirs:
+            search_dirs.append(raw)
+
+    wanted: list[str] = []
+    for name in _ssl_imports(python, ssl_pyd):
+        low = name.lower()
+        if low.startswith(("libssl", "libcrypto")) and name.lower() not in {w.lower() for w in wanted}:
+            wanted.append(name)
+
+    if wanted:
+        found: list[Path] = []
+        for name in wanted:
+            for directory in search_dirs:
+                candidate = _find_file_ci(directory, name)
+                if candidate is not None:
+                    found.append(candidate)
+                    break
+            else:
+                dirs_text = ", ".join(str(d) for d in search_dirs)
+                raise SystemExit(
+                    f"[exe] 目标 Python 的 _ssl.pyd 依赖 {name}，但在 Python 目录里找不到；已搜索：{dirs_text}"
+                )
+        return found
+
+    for directory in search_dirs:
+        ssls = sorted(p for p in directory.glob("libssl*.dll") if p.is_file())
+        cryptos = sorted(p for p in directory.glob("libcrypto*.dll") if p.is_file())
+        if len(ssls) == 1 and len(cryptos) == 1:
+            return [ssls[0], cryptos[0]]
+        for ssl_dll in ssls:
+            suffix = ssl_dll.name[len("libssl"):]
+            for crypto_dll in cryptos:
+                if crypto_dll.name[len("libcrypto"):] == suffix:
+                    return [ssl_dll, crypto_dll]
+    raise SystemExit(
+        "[exe] 没找到目标 Python 的 OpenSSL DLL（libssl/libcrypto）；"
+        "请确认用的是带 ssl 模块的 Windows Python。"
+    )
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--clean", action="store_true", help="先清掉 dist 和中间目录")
@@ -53,7 +143,16 @@ def main() -> int:
         encoding="utf-8",
     ).strip()
     dlls_dir = Path(base_prefix) / "DLLs"
-    ssl_dlls = [p for name in ("libssl-3-x64.dll", "libcrypto-3-x64.dll") if (p := dlls_dir / name).is_file()]
+    ssl_dlls = _find_ssl_dlls(python)
+    print("[exe] OpenSSL DLL: " + ", ".join(p.name for p in ssl_dlls), flush=True)
+
+    ca_files = [
+        p
+        for p in (ROOT / "third_party" / "ca-bundle.crt", ROOT / "third_party" / "cacert.pem")
+        if p.is_file()
+    ]
+    if not ca_files:
+        raise SystemExit("[exe] 找不到 CA 证书，先运行 python scripts/fetch_deps.py")
 
     app_dist = DIST / "BiliAssetBox"
     backup_dir = WORK / "_preserve_runtime"
@@ -89,8 +188,9 @@ def main() -> int:
         "--paths", str(ROOT),
         "--add-data", f"{ROOT / 'assets'};assets",
         "--add-data", f"{dll};build/bin",
-        "--add-data", f"{ROOT / 'third_party' / 'ca-bundle.crt'};third_party",
     ]
+    for ca_file in ca_files:
+        cmd.extend(["--add-data", f"{ca_file};third_party"])
     for ssl_dll in ssl_dlls:
         cmd.extend(["--add-binary", f"{ssl_dll};."])
     cmd.append(str(ROOT / "run.py"))

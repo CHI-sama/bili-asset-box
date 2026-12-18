@@ -58,7 +58,11 @@ class LivePage(Page):
 
         self.grid = AssetGrid(self.thumbs)
         self.body.addWidget(self.grid, 1)
-        self.tracker.job_finished.connect(lambda _rec: self.refresh_download_state())
+        self.tracker.job_finished.connect(self._on_job_finished)
+
+    def _on_job_finished(self, _rec: dict) -> None:
+        if self.packages and self.isVisible():
+            self._apply_filter()
 
     def refresh_download_state(self) -> None:
         if self.packages:
@@ -111,7 +115,9 @@ class LivePage(Page):
         self.grid.clear_cards()
         self._shown_emotes = []
         if not self.packages:
-            self.sel_all.setText("全选")
+            self.sel_all.setText("全选（0）")
+            self.dl_all.setEnabled(False)
+            self.dl_all.setText("下载当前（0）")
             return
         pkgs = self.packages if idx in (None, -1) else [self.packages[idx]]
         total_cnt = 0
@@ -137,6 +143,14 @@ class LivePage(Page):
                 sub = f"{pkg_name} · {e.get('width', '')}×{e.get('height', '')} · {state_label}"
                 self.grid.add_card(data, e.get("text") or pkg_name, sub, url)
         self.sel_all.setText(f"全选（{self.grid.count()}）")
+        shown_count = len(self._shown_emotes)
+        self.dl_all.setEnabled(shown_count > 0 and state_mode != "downloaded")
+        if state_mode == "undownloaded":
+            self.dl_all.setText(f"下载未下载（{shown_count}）")
+        elif state_mode == "downloaded":
+            self.dl_all.setText(f"当前均已下载（{shown_count}）")
+        else:
+            self.dl_all.setText(f"下载当前（{shown_count}）")
         undl_cnt = total_cnt - dl_cnt
         if total_cnt > 0:
             self.hint.setText(
@@ -156,24 +170,22 @@ class LivePage(Page):
         return out
 
     def _download_checked(self) -> None:
-        rows = self.grid.checked_items()
-        if not rows:
+        checked = self.grid.checked_items()
+        if not checked:
             self.notify("先勾选要下载的表情", "warn")
+            return
+        rows = [r for r in checked if not self.is_downloaded(self._to_files([r]))]
+        if not rows:
+            self.notify("选中的表情都已下载，无需重复下载", "info")
             return
         self.start_files(self._to_files(rows), f"直播表情 {self.room}（{len(rows)} 个）")
 
     def _download_all(self) -> None:
-        rows = []
-        for p in self.packages:
-            rows.extend(p.get("emoticons", []))
-        if not rows:
+        if not self._shown_emotes:
+            self.notify("当前筛选下没有可下载的表情", "warn")
             return
-        #全量下载时补上包名
-        mapped = []
-        for p in self.packages:
-            pkg = safe_name(p.get("name") or f"pkg_{p.get('pkg_id')}")
-            for e in p.get("emoticons", []):
-                e = dict(e)
-                e["_pkg"] = pkg
-                mapped.append(e)
-        self.start_files(self._to_files(mapped), f"直播表情 {self.room}（全部 {len(mapped)} 个）")
+        rows = [r for r in self._shown_emotes if not self.is_downloaded(self._to_files([r]))]
+        if not rows:
+            self.notify("当前显示的表情都已下载，无需重复下载", "info")
+            return
+        self.start_files(self._to_files(rows), f"直播表情 {self.room}（{len(rows)} 个）")
