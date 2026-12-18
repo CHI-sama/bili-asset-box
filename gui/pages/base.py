@@ -73,14 +73,9 @@ class Page(QWidget):
     def notify(self, text: str, kind: str = "info") -> None:
         self.win.notify(text, kind)
 
-    #启动下载
-    def start_files(self, files: list[dict], title: str, out_dir: Path | None = None) -> int | None:
-        """把 {url,name} 列表变成内核下载任务。
-
-        name 里可以带子目录（如 suit_123/card_xxx.png），这样不同素材
-        会自动落到不同文件夹。
-        """
-        out_dir = Path(out_dir or self.download_dir())
+    def resolve_file_entries(self, files: list[dict], out_dir: Path | None = None) -> list[dict]:
+        """将 {url,name} 列表解析为含本地完整路径的下载条目列表。"""
+        base_dir = Path(out_dir or self.download_dir())
         items = []
         for f in files:
             url = f.get("url", "")
@@ -89,11 +84,38 @@ class Page(QWidget):
             name = f.get("name") or safe_name(url.split("/")[-1])
             # name 里的 "/" 视为子目录分隔
             parts = [safe_name(p, 80) for p in name.replace("\\", "/").split("/") if p]
-            path = out_dir.joinpath(*parts)
+            if not parts:
+                continue
+            path = base_dir.joinpath(*parts)
             item = {"url": url, "path": str(path), "name": parts[-1]}
             if f.get("sha256"):
                 item["sha256"] = f["sha256"]
             items.append(item)
+        return items
+
+    def is_downloaded(self, files: list[dict], out_dir: Path | None = None) -> bool:
+        """检查给定素材对应的全部本地文件是否均已存在且非空。"""
+        entries = self.resolve_file_entries(files, out_dir=out_dir)
+        if not entries:
+            return False
+        for entry in entries:
+            path = Path(entry["path"])
+            try:
+                if not path.is_file() or path.stat().st_size <= 0:
+                    return False
+            except OSError:
+                return False
+        return True
+
+    #启动下载
+    def start_files(self, files: list[dict], title: str, out_dir: Path | None = None) -> int | None:
+        """把 {url,name} 列表变成内核下载任务。
+
+        name 里可以带子目录（如 suit_123/card_xxx.png），这样不同素材
+        会自动落到不同文件夹。
+        """
+        out_dir = Path(out_dir or self.download_dir())
+        items = self.resolve_file_entries(files, out_dir=out_dir)
         if not items:
             self.notify("没有可下载的内容", "warn")
             return None

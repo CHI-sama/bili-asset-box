@@ -15,6 +15,8 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
+import os
 import shutil
 import subprocess
 import sys
@@ -24,6 +26,15 @@ ROOT = Path(__file__).resolve().parents[1]
 VENV_PY = ROOT / ".venv" / "Scripts" / "python.exe"
 DIST = ROOT / "dist"
 WORK = ROOT / "build" / "pyi"
+RUNTIME_ENTRIES = ("data", "downloads", "logs", "settings.json", ".cache")
+
+
+def _sha256(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        while chunk := f.read(1024 * 1024):
+            h.update(chunk)
+    return h.hexdigest()
 
 
 def main() -> int:
@@ -35,10 +46,36 @@ def main() -> int:
     dll = ROOT / "build" / "bin" / "bili_core.dll"
     if not dll.exists():
         raise SystemExit(f"找不到内核 DLL：{dll}\n先运行 python scripts/build_core.py")
+
+    base_prefix = subprocess.check_output(
+        [str(python), "-c", "import sys; print(sys.base_prefix)"],
+        text=True,
+        encoding="utf-8",
+    ).strip()
+    dlls_dir = Path(base_prefix) / "DLLs"
+    ssl_dlls = [p for name in ("libssl-3-x64.dll", "libcrypto-3-x64.dll") if (p := dlls_dir / name).is_file()]
+
+    app_dist = DIST / "BiliAssetBox"
+    backup_dir = WORK / "_preserve_runtime"
+    preserved: list[str] = []
+
     if args.clean:
         for d in (DIST, WORK):
             if d.exists():
                 shutil.rmtree(d)
+    elif app_dist.exists():
+        backup_dir.mkdir(parents=True, exist_ok=True)
+        for entry in RUNTIME_ENTRIES:
+            src = app_dist / entry
+            if src.exists():
+                dst = backup_dir / entry
+                if dst.exists():
+                    if dst.is_dir():
+                        shutil.rmtree(dst)
+                    else:
+                        dst.unlink()
+                shutil.move(str(src), str(dst))
+                preserved.append(entry)
 
     cmd = [
         str(python), "-m", "PyInstaller",
@@ -53,19 +90,57 @@ def main() -> int:
         "--add-data", f"{ROOT / 'assets'};assets",
         "--add-data", f"{dll};build/bin",
         "--add-data", f"{ROOT / 'third_party' / 'ca-bundle.crt'};third_party",
-        str(ROOT / "run.py"),
     ]
+    for ssl_dll in ssl_dlls:
+        cmd.extend(["--add-binary", f"{ssl_dll};."])
+    cmd.append(str(ROOT / "run.py"))
+
+    env = os.environ.copy()
+    if dlls_dir.is_dir():
+        env["PATH"] = f"{dlls_dir};{env.get('PATH', '')}"
+
     print("[exe] " + " ".join(cmd), flush=True)
-    rc = subprocess.call(cmd, cwd=str(ROOT))
+    try:
+        rc = subprocess.call(cmd, cwd=str(ROOT), env=env)
+    finally:
+        if preserved:
+            app_dist.mkdir(parents=True, exist_ok=True)
+            for entry in preserved:
+                src = backup_dir / entry
+                dst = app_dist / entry
+                if src.exists():
+                    if dst.exists():
+                        if dst.is_dir():
+                            shutil.rmtree(dst)
+                        else:
+                            dst.unlink()
+                    shutil.move(str(src), str(dst))
+            try:
+                if backup_dir.exists() and not any(backup_dir.iterdir()):
+                    backup_dir.rmdir()
+            except OSError:
+                pass
+
     if rc != 0:
         print(f"[exe] PyInstaller 失败，exit={rc}")
         return rc
 
-    exe = DIST / "BiliAssetBox" / "BiliAssetBox.exe"
+    exe = app_dist / "BiliAssetBox.exe"
     if not exe.exists():
         print("[exe] 没找到产物：", exe)
         return 2
-    size = sum(p.stat().st_size for p in (DIST / "BiliAssetBox").rglob("*") if p.is_file())
+
+    internal_dir = app_dist / "_internal"
+    for ssl_dll in ssl_dlls:
+        bundled = internal_dir / ssl_dll.name
+        if not bundled.is_file():
+            print(f"[exe] 校验失败：缺少 {bundled}")
+            return 3
+        if _sha256(bundled) != _sha256(ssl_dll):
+            print(f"[exe] 校验失败：{bundled} 与 {ssl_dll} 不一致（可能被系统 PATH 里的旧版 OpenSSL 覆盖）")
+            return 3
+
+    size = sum(p.stat().st_size for p in app_dist.rglob("*") if p.is_file())
     print(f"[exe] 完成：{exe}")
     print(f"[exe] 整个目录 {size / 1048576:.0f} MB，可整体拷贝给别人")
     return 0

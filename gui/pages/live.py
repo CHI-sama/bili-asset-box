@@ -19,6 +19,7 @@ class LivePage(Page):
     def __init__(self, win, parent=None):
         super().__init__(win, parent)
         self.packages: list[dict] = []
+        self._shown_emotes: list[dict] = []
         self.room = ""
 
         bar = QHBoxLayout()
@@ -34,6 +35,12 @@ class LivePage(Page):
         self.filter.setMinimumWidth(150)
         self.filter.currentIndexChanged.connect(self._apply_filter)
         bar.addWidget(self.filter)
+        self.state_filter = QComboBox()
+        self.state_filter.addItem("全部状态", "all")
+        self.state_filter.addItem("仅看未下载", "undownloaded")
+        self.state_filter.addItem("仅看已下载", "downloaded")
+        self.state_filter.currentIndexChanged.connect(self._apply_filter)
+        bar.addWidget(self.state_filter)
         self.sel_all = primary_button("全选")
         self.sel_all.clicked.connect(lambda: self.grid.select_all(True))
         bar.addWidget(self.sel_all)
@@ -51,6 +58,11 @@ class LivePage(Page):
 
         self.grid = AssetGrid(self.thumbs)
         self.body.addWidget(self.grid, 1)
+        self.tracker.job_finished.connect(lambda _rec: self.refresh_download_state())
+
+    def refresh_download_state(self) -> None:
+        if self.packages:
+            self._apply_filter()
 
     #加载
     def load(self) -> None:
@@ -81,7 +93,6 @@ class LivePage(Page):
             self.filter.addItem(f"{p.get('name') or '未命名'}（{n}）", i)
         self.filter.blockSignals(False)
         self._apply_filter()
-        self.hint.setText(f"房间 {self.room} 共 {len(self.packages)} 个表情包、{total} 个表情。")
         if total == 0:
             self.hint.setText("没有拿到表情：可能该房间没有专属表情，或登录已过期。")
 
@@ -96,18 +107,41 @@ class LivePage(Page):
     #过滤
     def _apply_filter(self) -> None:
         idx = self.filter.currentData()
+        state_mode = self.state_filter.currentData() or "all"
         self.grid.clear_cards()
+        self._shown_emotes = []
+        if not self.packages:
+            self.sel_all.setText("全选")
+            return
         pkgs = self.packages if idx in (None, -1) else [self.packages[idx]]
+        total_cnt = 0
+        dl_cnt = 0
         for p in pkgs:
             pkg_name = safe_name(p.get("name") or f"pkg_{p.get('pkg_id')}")
             for e in p.get("emoticons", []):
                 url = e.get("url", "")
                 if not url:
                     continue
+                total_cnt += 1
                 data = dict(e)
                 data["_pkg"] = pkg_name
-                sub = f"{pkg_name} · {e.get('width', '')}×{e.get('height', '')}"
+                is_dl = self.is_downloaded(self._to_files([data]))
+                if is_dl:
+                    dl_cnt += 1
+                if state_mode == "undownloaded" and is_dl:
+                    continue
+                if state_mode == "downloaded" and not is_dl:
+                    continue
+                self._shown_emotes.append(data)
+                state_label = "已下载" if is_dl else "未下载"
+                sub = f"{pkg_name} · {e.get('width', '')}×{e.get('height', '')} · {state_label}"
                 self.grid.add_card(data, e.get("text") or pkg_name, sub, url)
+        self.sel_all.setText(f"全选（{self.grid.count()}）")
+        undl_cnt = total_cnt - dl_cnt
+        if total_cnt > 0:
+            self.hint.setText(
+                f"房间 {self.room} · 当前分组共 {total_cnt} 个表情（未下载 {undl_cnt}，已下载 {dl_cnt}），显示 {self.grid.count()} 个。"
+            )
 
     #下载
     def _to_files(self, rows: list[dict]) -> list[dict]:
