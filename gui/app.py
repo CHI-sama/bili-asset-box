@@ -95,14 +95,14 @@ def main(argv: list[str] | None = None) -> int:
     set_windows_app_id()
     app.setWindowIcon(app_icon())
 
-    from .theme import qss
+    from .core_bridge import Core, CoreError, bootstrap_core, load_settings
+    from .theme import qss, set_current_theme
 
+    settings = load_settings()
+    set_current_theme(settings.get("theme", "dark"))
     app.setStyleSheet(qss())
 
     # ---- 内核
-    from .core_bridge import Core, CoreError, bootstrap_core, load_settings
-
-    settings = load_settings()
     try:
         if dll_override:
             core = Core(Path(dll_override))

@@ -15,6 +15,7 @@ THUMB = 150
 #卡片：上方 150px 缩略图 + 下方两行文字
 CARD_W = THUMB + 34
 CARD_H = THUMB + 92
+_PLACEHOLDER_ROLE = Qt.UserRole + 1
 
 
 class AssetGrid(QListWidget):
@@ -60,19 +61,32 @@ class AssetGrid(QListWidget):
         ext = ext_of_url(image_url)
         if image_url and ext in IMAGE_EXT:
             #图片：异步加载，加载好之前先放占位块
-            item.setIcon(QIcon(QPixmap.fromImage(placeholder_image("…", THUMB))))
-            self._items_by_url.setdefault(image_url, []).append(item)
             img = self.thumbs.get(image_url)
             if img is not None:
+                item.setData(_PLACEHOLDER_ROLE, None)
                 item.setIcon(QIcon(QPixmap.fromImage(img)))
+            else:
+                item.setData(_PLACEHOLDER_ROLE, "…")
+                item.setIcon(QIcon(QPixmap.fromImage(placeholder_image("…", THUMB))))
+                self._items_by_url.setdefault(image_url, []).append(item)
         elif image_url:
             # json/bin/zip/mp4 之类没法当图显示，用扩展名占位
-            item.setIcon(QIcon(QPixmap.fromImage(placeholder_image(ext.lstrip(".").upper() or "FILE", THUMB))))
+            label = ext.lstrip(".").upper() or "FILE"
+            item.setData(_PLACEHOLDER_ROLE, label)
+            item.setIcon(QIcon(QPixmap.fromImage(placeholder_image(label, THUMB))))
         return item
 
     def _on_image(self, url: str, image) -> None:
         for item in self._items_by_url.pop(url, []):
+            item.setData(_PLACEHOLDER_ROLE, None)
             item.setIcon(QIcon(QPixmap.fromImage(image)))
+
+    def refresh_theme(self) -> None:
+        for index in range(self.count()):
+            item = self.item(index)
+            label = item.data(_PLACEHOLDER_ROLE)
+            if label:
+                item.setIcon(QIcon(QPixmap.fromImage(placeholder_image(str(label), THUMB))))
 
     def _on_double(self, item: QListWidgetItem) -> None:
         data = item.data(Qt.UserRole) or {}

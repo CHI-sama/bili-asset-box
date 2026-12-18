@@ -17,6 +17,7 @@ from PySide6.QtCore import QObject, QRect, QRunnable, Qt, QThreadPool, Signal
 from PySide6.QtGui import QColor, QFont, QImage, QPainter
 
 from ..core_bridge import ROOT
+from ..theme import current_theme, normalize_theme, palette
 
 CACHE_DIR = ROOT / ".cache" / "thumbs"
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
@@ -35,18 +36,20 @@ def ext_of_url(url: str) -> str:
 _placeholder_cache: dict[str, QImage] = {}
 
 
-def placeholder_image(text: str, size: int = 150) -> QImage:
-    """给非图片素材画一张占位图：深色底 + 居中类型文字（不联网）。"""
-    key = f"{text}:{size}"
+def placeholder_image(text: str, size: int = 150, theme: str | None = None) -> QImage:
+    """给非图片或加载中的素材画一张跟随当前主题的占位图（不联网）。"""
+    mode = normalize_theme(theme or current_theme())
+    key = f"{mode}:{text}:{size}"
     if key in _placeholder_cache:
         return _placeholder_cache[key]
+    c = palette(mode)
     img = QImage(size, size, QImage.Format_ARGB32)
-    img.fill(QColor("#1B1F29"))
+    img.fill(QColor(c["placeholder_bg"]))
     p = QPainter(img)
     p.setRenderHint(QPainter.Antialiasing)
-    p.setPen(QColor("#39404E"))
+    p.setPen(QColor(c["placeholder_border"]))
     p.drawRoundedRect(QRect(6, 6, size - 12, size - 12), 10, 10)
-    p.setPen(QColor("#8A94A6"))
+    p.setPen(QColor(c["placeholder_text"]))
     f = QFont("Microsoft YaHei UI")
     f.setPixelSize(max(14, size // 7))
     f.setBold(True)

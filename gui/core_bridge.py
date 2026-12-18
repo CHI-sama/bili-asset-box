@@ -303,6 +303,7 @@ def load_settings() -> dict:
         "file_interval_ms": 150,
         "per_file_kbps": 0,
         "last_room": "",
+        "theme": "dark",
         #留空表示用 feedback.py 里的默认仓库
         "feedback_repo": "",
     }
